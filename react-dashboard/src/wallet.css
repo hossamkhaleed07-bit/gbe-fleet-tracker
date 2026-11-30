@@ -103,3 +103,24 @@
   background: var(--surface); color: var(--text); cursor: pointer; }
 .row-wallet-actions button:hover { background: var(--surface-hover); }
 .row-wallet-actions button.danger { color: var(--c-red-ink); }
+
+/* PetroApp Wallet (066) */
+.wlt-check { display: flex; gap: 0.5rem; align-items: flex-start; font-weight: 600; color: var(--text-2); }
+.wlt-check input { margin-top: 0.2rem; }
+.pw-day-toggle { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.pw-day-toggle:hover b { text-decoration: underline; }
+[dir="rtl"] .pw-flip { transform: scaleX(-1); }
+.pw-day-detail > td { background: var(--surface-2); padding: 0.4rem 0.8rem 0.8rem; }
+.pw-day-detail table { width: 100%; font-size: 0.8rem; }
+.pw-excluded td { color: var(--text-muted); text-decoration: line-through; }
+.pw-excluded td .badge { text-decoration: none; }
+.pw-import-cols { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; font-size: 0.8rem; }
+.pw-import-summary { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: 0.25rem; }
+.pw-import-summary .good { color: var(--c-green-ink); font-weight: 700; }
+.pw-import-summary .warn { color: var(--c-orange-ink); font-weight: 600; }
+.pw-import-table { max-height: 18rem; overflow: auto; }
+.pw-big { font-size: 1.1rem; }
+@media (max-width: 560px) {
+  .pw .kpi-dot-card .num { font-size: 1.15rem; overflow-wrap: anywhere; }
+  .pw .kpi-dot-card { padding: 0.85rem; }
+}

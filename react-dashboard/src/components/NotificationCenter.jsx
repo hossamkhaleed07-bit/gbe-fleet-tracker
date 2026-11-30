@@ -6,9 +6,16 @@ import { useLang } from "../contexts/LanguageContext";
 import { formatLocalDateTime } from "../lib/calc";
 import { useAuth } from "../contexts/AuthContext";
 import { dmy, fmtKm } from "../lib/oilChanges";
+import { PETRO_WALLET_CHANGED, fmtMoney, loadSummary as loadPetroSummary, lowBalanceNote } from "../lib/petroWallet";
 
 const STORAGE_KEY = "gbe-notifications-v1";
 const MAX_STORED = 50;
+// PetroApp low-balance alert (066): worked out from the wallet, not stored.  Marking it
+// read hides it until the next day or until days left change.
+const PETRO_READ_KEY = "gbe-petro-wallet-low-read";
+const PETRO_REFRESH_MS = 30 * 60 * 1000;
+const readPetroKey = () => { try { return localStorage.getItem(PETRO_READ_KEY); } catch { return null; } };
+const savePetroKey = (k) => { try { localStorage.setItem(PETRO_READ_KEY, k); } catch { /* storage unavailable */ } };
 
 function playNotificationSound() {
   try {
@@ -59,6 +66,8 @@ export default function NotificationCenter() {
   const [dbNotes, setDbNotes] = useState([]);
   // Oil-change alerts (daily job, migration 058): admins and fleet managers.
   const [oilNotes, setOilNotes] = useState([]);
+  const [petroLow, setPetroLow] = useState(null);
+  const [petroReadKey, setPetroReadKey] = useState(readPetroKey);
   const [open, setOpen] = useState(false);
   const [toast, setToast] = useState(null);
   const [headerEl, setHeaderEl] = useState(null);
@@ -182,6 +191,40 @@ export default function NotificationCenter() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canOil]);
 
+  // Admin and fleet manager: on load, whenever the PetroApp wallet page (re)loads, and
+  // every 30 minutes.  Any error (066 not run yet) = no alert.
+  useEffect(() => {
+    if (!canOil) { setPetroLow(null); return undefined; }
+    let alive = true;
+    const check = async () => {
+      const { data, error } = await loadPetroSummary();
+      if (alive) setPetroLow(error ? null : lowBalanceNote(data));
+    };
+    check();
+    const timer = setInterval(check, PETRO_REFRESH_MS);
+    window.addEventListener(PETRO_WALLET_CHANGED, check);
+    return () => { alive = false; clearInterval(timer); window.removeEventListener(PETRO_WALLET_CHANGED, check); };
+  }, [canOil]);
+
+  const petroItem = petroLow && {
+    id: `petro-low-${petroLow.key}`,
+    petroKey: petroLow.key,
+    type: "petro",
+    read: petroReadKey === petroLow.key,
+    time: new Date().toISOString(),
+    title: t("petroWallet.bell.low"),
+    subtitle: petroLow.daysLeft == null || petroLow.balance <= 0
+      ? t("petroWallet.bell.emptySub", { balance: fmtMoney(petroLow.balance) })
+      : t("petroWallet.bell.lowSub", { n: petroLow.daysLeft, balance: fmtMoney(petroLow.balance) }),
+    path: "/fuel-invoice/petroapp-wallet",
+  };
+
+  function markPetroRead() {
+    if (!petroLow) return;
+    savePetroKey(petroLow.key);
+    setPetroReadKey(petroLow.key);
+  }
+
   async function fetchDbNotes() {
     const { data } = await sb.from("admin_notifications")
       .select("id,kind,target_type,target_key,target_label,reason,acted_by_email,created_at,is_read")
@@ -227,8 +270,9 @@ export default function NotificationCenter() {
   }, [open]);
 
   // Database-backed notes (admins) first, then the local live-event ones, newest first.
-  const items = [...dbNotes.map(dbNoteToItem), ...oilNotes.map(oilNoteToItem), ...notifications]
-    .sort((a, b) => new Date(b.time) - new Date(a.time))
+  // The PetroApp alert stays on top while unread.
+  const items = [...(petroItem ? [petroItem] : []), ...[...dbNotes.map(dbNoteToItem), ...oilNotes.map(oilNoteToItem), ...notifications]
+    .sort((a, b) => new Date(b.time) - new Date(a.time))]
     .slice(0, MAX_STORED);
   const unreadCount = items.filter(n => !n.read).length;
 
@@ -248,10 +292,12 @@ export default function NotificationCenter() {
     setNotifications(list => list.map(n => ({ ...n, read: true })));
     if (isAdmin && dbNotes.length) markDbRead(null);
     if (canOil && oilNotes.length) markOilRead(null);
+    markPetroRead();
   }
 
   function handleItemClick(n) {
-    if (n.dbId) markDbRead([n.dbId]);
+    if (n.petroKey) markPetroRead();
+    else if (n.dbId) markDbRead([n.dbId]);
     else if (n.oilId) markOilRead([n.oilId]);
     else setNotifications(list => list.map(x => (x.id === n.id ? { ...x, read: true } : x)));
     setOpen(false);
@@ -275,7 +321,7 @@ export default function NotificationCenter() {
               <div className="notif-empty">{t("notifications.empty")}</div>
             ) : items.map(n => (
               <button key={n.id} className={"notif-item" + (n.read ? "" : " unread")} onClick={() => handleItemClick(n)}>
-                <span className="notif-item-icon">{n.type === "fuel" ? "⛽" : n.type === "active" ? "🔄" : n.type === "oil" ? "🛢️" : "📝"}</span>
+                <span className="notif-item-icon">{n.type === "fuel" ? "⛽" : n.type === "active" ? "🔄" : n.type === "oil" ? "🛢️" : n.type === "petro" ? "💳" : "📝"}</span>
                 <span className="notif-item-body">
                   <span className="notif-item-title">{n.title}</span>
                   <span className="notif-item-subtitle">{n.subtitle}</span>

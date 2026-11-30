@@ -50,9 +50,12 @@ export default function Layout() {
     { to: "/fuel-invoice/invoices", icon: <Receipt size={17} />, label: "Invoices", key: "fuel-invoice-invoices" },
     { to: "/fuel-invoice/usage-report", icon: <BarChart3 size={17} />, label: "Usage Report", key: "fuel-invoice-usage-report" },
     { to: "/fuel-invoice/wallet", icon: <Wallet size={17} />, label: t("wallet.nav"), key: "fuel-invoice-wallet" },
+    { to: "/fuel-invoice/petroapp-wallet", icon: <Fuel size={17} />, label: t("petroWallet.nav"), key: "fuel-invoice-petroapp-wallet", adminOrFleet: true },
   ];
-  // A viewer sees only the read-only wallet in this group.
-  const visibleFuelInvoiceLinks = isViewer ? FUEL_INVOICE_LINKS.filter(l => l.key === "fuel-invoice-wallet") : FUEL_INVOICE_LINKS;
+  // A viewer sees only the read-only wallet in this group; the PetroApp wallet (066)
+  // is for the admin and the fleet manager only.
+  const visibleFuelInvoiceLinks = isViewer ? FUEL_INVOICE_LINKS.filter(l => l.key === "fuel-invoice-wallet")
+    : FUEL_INVOICE_LINKS.filter(l => !l.adminOrFleet || isAdmin || isFleetManager);
   const isOnFuelInvoicePage = FUEL_INVOICE_LINKS.some(l => location.pathname === l.to);
   const [fiOpen, setFiOpen] = useState(isOnFuelInvoicePage);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
