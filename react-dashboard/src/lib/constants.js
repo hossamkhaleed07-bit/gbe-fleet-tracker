@@ -8,7 +8,7 @@ export const MAX_JUMP_KM_PER_DAY = 1500;
 
 export const PROJECT_MANAGERS = {
   FDP: "Mohammed Alfared",
-  ADM: "Mahmoud Jamal",
+  ADM: "Md Shariful Islam",
   LMS: "Abdelhuq Ayob",
   JDL: "Mirza Akbar",
   MGF: "Shoiab Mohammed",
