@@ -2,6 +2,12 @@
 // calls its functions and turns its error codes into translated messages.
 import { sb } from "./supabase";
 
+// 060 was never run on the database and is on hold.  While false: the Wallet link is
+// hidden from the menu, and the invoices grid does not load wallet state, so no wallet
+// marks and no Cancel / Reject buttons.  The page and the code stay; set to true to
+// bring them back (after 060 is run).
+export const WALLET_060_ENABLED = false;
+
 export const TX_TYPES = [
   "company_budget", "category_allocation", "reallocation", "top_up", "expense", "reversal", "internal_transfer", "carry_forward",
 ];

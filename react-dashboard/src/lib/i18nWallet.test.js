@@ -16,7 +16,8 @@ const files = (dir) => readdirSync(dir).flatMap(f => {
   return statSync(p).isDirectory() ? files(p) : [p];
 });
 const walletSources = files(SRC).filter(p => /\.(jsx?|css)$/.test(p) && !p.endsWith(".test.js"))
-  .filter(p => /wallet/i.test(p) || readFileSync(p, "utf8").includes("wallet."));
+  // the path inside src only: the checkout folder's own name may contain "wallet"
+  .filter(p => /wallet/i.test(p.slice(SRC.length)) || readFileSync(p, "utf8").includes("wallet."));
 
 describe("wallet translations", () => {
   it("Arabic and English have exactly the same keys, none empty", () => {
