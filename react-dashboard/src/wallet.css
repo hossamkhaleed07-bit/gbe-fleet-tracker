@@ -112,8 +112,6 @@
 [dir="rtl"] .pw-flip { transform: scaleX(-1); }
 .pw-day-detail > td { background: var(--surface-2); padding: 0.4rem 0.8rem 0.8rem; }
 .pw-day-detail table { width: 100%; font-size: 0.8rem; }
-.pw-excluded td { color: var(--text-muted); text-decoration: line-through; }
-.pw-excluded td .badge { text-decoration: none; }
 .pw-import-cols { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; font-size: 0.8rem; }
 .pw-import-summary { margin: 0; padding-inline-start: 1.1rem; display: grid; gap: 0.25rem; }
 .pw-import-summary .good { color: var(--c-green-ink); font-weight: 700; }

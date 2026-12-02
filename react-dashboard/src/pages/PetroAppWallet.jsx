@@ -170,9 +170,7 @@ export default function PetroAppWallet() {
             {Number(s.balance) <= 0 ? t("petroWallet.alerts.empty") : t("petroWallet.alerts.low", { n: daysLeft, threshold: s.low_days_threshold })}
           </div>
         )}
-        {s.invoices_no_cost > 0 && <div className="wlt-alert warning"><TriangleAlert size={16} />{t("petroWallet.alerts.noCost", { n: s.invoices_no_cost })}</div>}
-        {s.invoices_excluded > 0 && <div className="wlt-alert neutral"><Info size={16} />{t("petroWallet.alerts.excluded", { n: s.invoices_excluded })}</div>}
-      </div>
+        {s.invoices_no_cost > 0 && <div className="wlt-alert warning"><TriangleAlert size={16} />{t("petroWallet.alerts.noCost", { n: s.invoices_no_cost })}</div>}      </div>
 
       <div className="kpi-dot-grid">
         {kpis.map(k => (
@@ -282,9 +280,8 @@ export default function PetroAppWallet() {
                                 </tr></thead>
                                 <tbody>
                                   {detail.map(inv => (
-                                    <tr key={inv.invoice_id} className={inv.excluded ? "pw-excluded" : ""}>
-                                      <td>{inv.invoice_number || inv.internal_number || "—"}
-                                        {inv.excluded && <span className="badge neutral" style={{ marginInlineStart: "0.35rem" }}>{t("petroWallet.day.excluded")}</span>}</td>
+                                    <tr key={inv.invoice_id}>
+                                      <td>{inv.invoice_number || inv.internal_number || "—"}</td>
                                       <td>{inv.fuel_type || ""}</td><td>{inv.card_type || ""}</td><td>{inv.branch || ""}</td>
                                       <td>{inv.da_name || inv.user_name || ""}</td>
                                       <td className="num-cell">{inv.cost == null ? <span className="badge warn">{t("petroWallet.day.noCost")}</span> : fmtMoney(inv.cost)}</td>

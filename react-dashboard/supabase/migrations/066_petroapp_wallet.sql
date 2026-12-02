@@ -6,15 +6,14 @@ begin;
 --  The prepaid balance the company holds at PetroApp:
 --
 --    balance = opening balance + approved recharges + adjustments
---              - cost of the provider's invoices (fuel_invoice_records.data_source = provider)
---                dated on or after the opening date, except invoices cancelled or
---                rejected on Wallet Overview (a 'reversal' in 060's wallet_transactions).
+--              - cost of EVERY one of the provider's invoices (fuel_invoice_records,
+--                data_source = provider) dated on or after the opening date.
 --
---  Nothing is stored as a total: every figure is summed when it is asked for.
+--  Nothing is stored as a total: every figure is summed when it is asked for, so an
+--  invoice corrected or deleted on the Invoices page changes the balance at once.
 --
---  Separate from 060 (Wallet Overview).  060 splits an internal monthly budget across
---  categories and accounts; this tracks real money at the fuel provider.  The only link
---  is read-only: if 060 is installed, invoices it reversed are not deducted here.
+--  Independent of 060 (Wallet Overview, an internal monthly budget across categories
+--  and accounts): nothing here reads or needs 060's tables.
 --
 --  New objects only (ADDITIVE):
 --    petroapp_wallet_entries   opening_balance / recharge / adjustment, append-only
@@ -26,7 +25,8 @@ begin;
 --  Decisions (from the user, 2026-11-30):
 --    - append-only; a mistake is corrected with an adjustment that has a reason;
 --    - request number unique per provider (the Excel import skips ones already in);
---    - cancelled / rejected invoices are NOT deducted;
+--    - every PetroApp invoice is deducted: PetroApp does not refund transactions, and a
+--      wrong invoice is fixed by editing or deleting it on the Invoices page;
 --    - viewer: no access;
 --    - low-balance alert when days left < threshold (default 5).
 --
@@ -80,20 +80,6 @@ as $$
 begin
   if not private.petroapp_wallet_can_read() then
     raise exception 'PETRO_WALLET_NO_ACCESS' using errcode = '42501';
-  end if;
-end;
-$$;
-
--- Invoices cancelled or rejected on Wallet Overview (060).  Empty when 060 is not installed.
-create function private.petroapp_wallet_reversed_invoices() returns setof uuid
-language plpgsql stable
-security definer
-set search_path = ''
-as $$
-begin
-  if to_regclass('public.wallet_transactions') is not null then
-    return query execute
-      'select invoice_id from public.wallet_transactions where tx_type = ''reversal'' and invoice_id is not null';
   end if;
 end;
 $$;
@@ -410,7 +396,6 @@ declare
   v_spent       numeric := 0;
   v_count       integer := 0;
   v_no_cost     integer := 0;
-  v_excluded    integer := 0;
   v_loaded_to   date;
   v_window_from date;
   v_window_days integer;
@@ -439,15 +424,9 @@ begin
     into v_recharged, v_adjust
   from public.petroapp_wallet_entries where provider = p_provider;
 
-  with rev as (select * from private.petroapp_wallet_reversed_invoices() as r(id))
-  select coalesce(sum(i.cost) filter (where rev.id is null), 0),
-         count(*) filter (where rev.id is null),
-         count(*) filter (where rev.id is null and i.cost is null),
-         count(*) filter (where rev.id is not null),
-         max(i.entry_date) filter (where rev.id is null)
-    into v_spent, v_count, v_no_cost, v_excluded, v_loaded_to
+  select coalesce(sum(i.cost), 0), count(*), count(*) filter (where i.cost is null), max(i.entry_date)
+    into v_spent, v_count, v_no_cost, v_loaded_to
   from public.fuel_invoice_records i
-  left join rev on rev.id = i.id
   where i.data_source = p_provider and i.entry_date >= v_open_date;
 
   v_balance := v_open_amount + v_recharged + v_adjust - v_spent;
@@ -455,11 +434,9 @@ begin
   if v_loaded_to is not null then
     v_window_from := greatest(v_loaded_to - 13, v_open_date);
     v_window_days := v_loaded_to - v_window_from + 1;
-    with rev as (select * from private.petroapp_wallet_reversed_invoices() as r(id))
     select coalesce(sum(i.cost), 0) into v_window_sum
     from public.fuel_invoice_records i
-    where i.data_source = p_provider and i.entry_date between v_window_from and v_loaded_to
-      and not exists (select 1 from rev where rev.id = i.id);
+    where i.data_source = p_provider and i.entry_date between v_window_from and v_loaded_to;
     v_avg := round(v_window_sum / v_window_days, 2);
   end if;
 
@@ -483,7 +460,6 @@ begin
     'balance',            v_balance,
     'invoice_count',      v_count,
     'invoices_no_cost',   v_no_cost,
-    'invoices_excluded',  v_excluded,
     'invoices_loaded_to', v_loaded_to,
     'avg_window_from',    v_window_from,
     'avg_window_days',    v_window_days,
@@ -531,8 +507,7 @@ begin
   end if;
 
   return query
-  with rev as (select * from private.petroapp_wallet_reversed_invoices() as r(id)),
-  rows_ as (
+  with rows_ as (
     select e.entry_date as d,
            case e.entry_type when 'opening_balance' then 0 when 'recharge' then 1 else 2 end as ord,
            e.entry_type as kind, e.id, e.request_number, e.payment_reference, e.method, e.note, e.source,
@@ -546,7 +521,6 @@ begin
            count(*)::integer, 0::numeric, coalesce(sum(i.cost), 0)
     from public.fuel_invoice_records i
     where i.data_source = p_provider and i.entry_date >= v_open_date
-      and not exists (select 1 from rev where rev.id = i.id)
     group by i.entry_date
   )
   select r.d, r.kind, r.id, r.request_number, r.payment_reference, r.method, r.note, r.source,
@@ -558,12 +532,11 @@ begin
 end;
 $$;
 
--- The invoices of one day, for the statement's expandable row.  Cancelled / rejected
--- ones are listed too, flagged, so the day can be checked against PetroApp.
+-- The invoices of one day, for the statement's expandable row.
 create function public.petroapp_wallet_day_invoices(p_date date, p_provider text default 'PetroApp')
 returns table (
   invoice_id uuid, invoice_number text, internal_number text, fuel_type text, cost numeric,
-  card_type text, branch text, user_name text, da_name text, excluded boolean
+  card_type text, branch text, user_name text, da_name text
 )
 language plpgsql
 stable
@@ -573,9 +546,8 @@ as $$
 begin
   perform private.petroapp_wallet_require_reader();
   return query
-  with rev as (select * from private.petroapp_wallet_reversed_invoices() as r(id))
   select i.id, i.invoice_number, i.internal_number, i.fuel_type, i.cost, i.card_type, i.branch,
-         i.user_name, i.da_name, exists (select 1 from rev where rev.id = i.id)
+         i.user_name, i.da_name
   from public.fuel_invoice_records i
   where i.data_source = p_provider and i.entry_date = p_date
   order by i.invoice_number nulls last, i.id;
@@ -618,7 +590,6 @@ $$;
 -- ---------------------------------------------------------------------
 
 revoke all on function private.petroapp_wallet_insert(text, text, numeric, date, text, text, text, text, text) from public, anon, authenticated;
-revoke all on function private.petroapp_wallet_reversed_invoices() from public, anon, authenticated;
 
 do $$
 declare

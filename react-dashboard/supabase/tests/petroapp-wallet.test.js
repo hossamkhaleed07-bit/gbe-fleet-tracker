@@ -1,6 +1,6 @@
 // PetroApp Wallet (migration 066) against a real Postgres (PGlite): the balance formula,
-// append-only entries, unique request numbers, the Excel import, cancelled / rejected
-// invoices (060 reversals) not deducted, the 14-day average and days left, and access
+// append-only entries, unique request numbers, the Excel import, every PetroApp invoice
+// deducted (read live, no link to 060), the 14-day average and days left, and access
 // (admin writes, fleet manager reads, viewer and project supervisors see nothing).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -95,28 +95,36 @@ describe("balance", () => {
     expect(s.low_days_threshold).toBe(5);
   });
 
-  it("cancelled / rejected invoices (a 060 reversal) are not deducted, and are listed as excluded", async () => {
+  it("every PetroApp invoice is deducted, even one with a 060 reversal (060 plays no part)", async () => {
     await db.exec(`create table public.wallet_transactions (id serial primary key, tx_type text, invoice_id uuid)`);
     await add("opening_balance", 1000, "2026-11-01");
     const a = await invoice("2026-11-03", 200);
     const b = await invoice("2026-11-03", 50);
     await db.query("insert into public.wallet_transactions (tx_type, invoice_id) values ('expense', $1), ('expense', $2), ('reversal', $2)", [a, b]);
     const s = await summary();
-    expect(num(s.spent)).toBe(200);
-    expect(s.invoices_excluded).toBe(1);
-    const day = await admin("select invoice_id, excluded from public.petroapp_wallet_day_invoices('2026-11-03')");
-    expect(day.find(r => r.invoice_id === b).excluded).toBe(true);
-    expect(day.find(r => r.invoice_id === a).excluded).toBe(false);
+    expect(num(s.spent)).toBe(250);
+    expect(s).not.toHaveProperty("invoices_excluded");
+    const day = await admin("select invoice_id from public.petroapp_wallet_day_invoices('2026-11-03')");
+    expect(day.map(r => r.invoice_id).sort()).toEqual([a, b].sort());
     expect(await statement()).toEqual([
       ["2026-11-01", "opening_balance", 1000, 0, 1000],
-      ["2026-11-03", "invoices", 0, 200, 800],
+      ["2026-11-03", "invoices", 0, 250, 750],
     ]);
   });
 
-  it("without 060 installed, every invoice counts", async () => {
+  it("an invoice corrected or deleted on the Invoices page changes the balance at once", async () => {
     await add("opening_balance", 1000, "2026-11-01");
-    await invoice("2026-11-03", 200);
-    expect(num((await summary()).spent)).toBe(200);
+    const a = await invoice("2026-11-03", 200);
+    await invoice("2026-11-04", 100);
+    expect(num((await summary()).balance)).toBe(700);
+    await db.query("update public.fuel_invoice_records set cost = 120 where id = $1", [a]);
+    expect(num((await summary()).balance)).toBe(780);
+    await db.query("delete from public.fuel_invoice_records where id = $1", [a]);
+    expect(num((await summary()).balance)).toBe(900);
+  });
+
+  it("066 does not reference 060 at all", () => {
+    expect(MIGRATION).not.toMatch(/wallet_transactions|wallet_postings|wallet_periods/);
   });
 });
 

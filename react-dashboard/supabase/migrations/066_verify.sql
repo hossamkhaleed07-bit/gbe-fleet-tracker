@@ -49,7 +49,7 @@ select count(*) as petroapp_invoices, coalesce(sum(cost), 0) as petroapp_cost,
 from public.fuel_invoice_records where data_source = 'PetroApp';
 
 -- 5) Later, after the opening balance is entered: the wallet by hand, to compare with the page.
---    (Does not exclude cancelled / rejected invoices; the page does.)
+--    opening + recharged + adjustments - invoices_cost = the balance on the page.
 with o as (select entry_date, amount from public.petroapp_wallet_entries
            where provider = 'PetroApp' and entry_type = 'opening_balance')
 select o.entry_date as opening_date, o.amount as opening,

@@ -39,7 +39,6 @@ drop table if exists public.petroapp_wallet_checks;
 drop table if exists public.petroapp_wallet_settings;
 
 drop function if exists private.petroapp_wallet_append_only();
-drop function if exists private.petroapp_wallet_reversed_invoices();
 drop function if exists private.petroapp_wallet_require_reader();
 drop function if exists private.petroapp_wallet_require_admin();
 drop function if exists private.petroapp_wallet_today();

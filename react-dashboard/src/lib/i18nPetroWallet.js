@@ -11,7 +11,7 @@ export const PETRO_WALLET_I18N = {
     notInstalledTitle: "محفظة PetroApp لسه مش متفعّلة",
     notInstalledBody: "ملف الـ migration رقم 066 لسه ما اتشغّلش على قاعدة البيانات. الخطوات في supabase/migrations/066_RUNBOOK.md.",
     loadedTo: "الفواتير محمّلة لحد {date}",
-    formula: "الرصيد = الرصيد الافتتاحي + الشحنات + التسويات − تكلفة فواتير PetroApp من تاريخ الرصيد الافتتاحي (من غير الفواتير الملغية أو المرفوضة).",
+    formula: "الرصيد = الرصيد الافتتاحي + الشحنات + التسويات − تكلفة كل فواتير PetroApp من تاريخ الرصيد الافتتاحي.",
     noOpeningTitle: "لسه مفيش رصيد افتتاحي",
     noOpeningAdmin: "ابدأ بالرصيد اللي كان في PetroApp في يوم معيّن. الفواتير من اليوم ده وبعده بس هي اللي هتتخصم. راجع المبلغ والتاريخ كويس: مفيش تعديل بعد الحفظ.",
     noOpeningReader: "الـadmin لسه ما سجّلش الرصيد الافتتاحي.",
@@ -27,7 +27,6 @@ export const PETRO_WALLET_I18N = {
       empty: "الرصيد خلص أو بالسالب. اشحن المحفظة.",
       low: "الرصيد قليل: يكفي حوالي {n} يوم بس (التنبيه تحت {threshold} أيام).",
       noCost: "{n} فاتورة PetroApp من غير تكلفة. اتحسبت بصفر لحد ما تتكمّل في صفحة الفواتير.",
-      excluded: "{n} فاتورة ملغية أو مرفوضة (من صفحة المحفظة) مش مخصومة.",
     },
     kpi: {
       opening: "الرصيد الافتتاحي",
@@ -76,7 +75,6 @@ export const PETRO_WALLET_I18N = {
       branch: "الفرع",
       user: "المستخدم",
       cost: "التكلفة",
-      excluded: "ملغية / مرفوضة — مش مخصومة",
       noCost: "من غير تكلفة",
     },
     recon: {
@@ -198,7 +196,7 @@ export const PETRO_WALLET_I18N = {
     notInstalledTitle: "The PetroApp wallet is not set up yet",
     notInstalledBody: "Migration 066 has not been run on the database yet. Steps: supabase/migrations/066_RUNBOOK.md.",
     loadedTo: "Invoices loaded up to {date}",
-    formula: "Balance = opening balance + recharges + adjustments − cost of PetroApp invoices from the opening date (cancelled or rejected invoices not deducted).",
+    formula: "Balance = opening balance + recharges + adjustments − cost of all PetroApp invoices from the opening date.",
     noOpeningTitle: "No opening balance yet",
     noOpeningAdmin: "Start with the balance PetroApp showed on a given day. Only invoices from that day on are deducted. Check the amount and date carefully: they cannot be changed after saving.",
     noOpeningReader: "The admin has not entered the opening balance yet.",
@@ -214,7 +212,6 @@ export const PETRO_WALLET_I18N = {
       empty: "The balance is used up or negative. Recharge the wallet.",
       low: "Low balance: about {n} days left (alert below {threshold} days).",
       noCost: "{n} PetroApp invoices have no cost. They count as zero until completed on the Invoices page.",
-      excluded: "{n} invoices cancelled or rejected (on Wallet Overview) are not deducted.",
     },
     kpi: {
       opening: "Opening balance",
@@ -263,7 +260,6 @@ export const PETRO_WALLET_I18N = {
       branch: "Branch",
       user: "User",
       cost: "Cost",
-      excluded: "Cancelled / rejected — not deducted",
       noCost: "No cost",
     },
     recon: {
