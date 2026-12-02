@@ -13,7 +13,7 @@ import { FUEL_INVOICE_FIELDS, SELECT_FIELD_KEYS, distinctValues, computeAmountVa
 import { makeSelectDsgColumn, makeReadOnlyDsgColumn, dsgDateColumn } from "./fuelInvoiceDsgColumns";
 import { STAT_KEYS, buildClipboardTable, writeClipboard, stripPastedHeadingRow } from "../lib/fuelInvoiceClipboard";
 import { computeAutofitWidth, loadStoredColumnWidths, saveStoredColumnWidths, MIN_WIDTH, MAX_WIDTH } from "../lib/fuelInvoiceColumnWidths";
-import { loadInvoiceWalletState, walletError } from "../lib/wallet";
+import { WALLET_060_ENABLED, loadInvoiceWalletState, walletError } from "../lib/wallet";
 import { ReverseInvoiceDialog } from "./WalletDialogs";
 import "../wallet.css";
 
@@ -415,7 +415,8 @@ export default function FuelInvoiceGrid() {
   const [walletState, setWalletState] = useState(null);
   const walletStateRef = useRef(null);
   walletStateRef.current = walletState;
-  const refreshWallet = () => loadInvoiceWalletState().then(setWalletState);
+  // 060 on hold (WALLET_060_ENABLED false): no wallet state, so no Cancel / Reject.
+  const refreshWallet = () => (WALLET_060_ENABLED ? loadInvoiceWalletState().then(setWalletState) : Promise.resolve(setWalletState(null)));
   useEffect(() => { refreshWallet(); }, [syncVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const [reverseDialog, setReverseDialog] = useState(null); // { id, number, kind }
 

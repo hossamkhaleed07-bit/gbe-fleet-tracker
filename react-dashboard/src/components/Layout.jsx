@@ -13,6 +13,7 @@ import { useDashboard } from "../contexts/DataContext";
 import { useLang } from "../contexts/LanguageContext";
 import { useFuelInsights } from "../hooks/useFuelInsights";
 import BranchSwitcher from "./BranchSwitcher";
+import { WALLET_060_ENABLED } from "../lib/wallet";
 
 export default function Layout() {
   const { session, isAdmin, isFleetManager, isViewer, currentUserProject, logout } = useAuth();
@@ -214,7 +215,8 @@ export default function Layout() {
             </div>
           )}
 
-          {(isAdmin || isFleetManager || isViewer) && (
+          {/* Wallet (060) on hold: hidden while WALLET_060_ENABLED is false, which leaves a viewer nothing in this group */}
+          {(isAdmin || isFleetManager || (isViewer && WALLET_060_ENABLED)) && (
             <div>
               <button type="button" className="side-link side-group-toggle" onClick={() => setFiOpen(o => !o)}>
                 <span className="ic"><Receipt size={17} /></span> <span className="side-label">Fuel & Invoice Management</span>
@@ -222,7 +224,7 @@ export default function Layout() {
               </button>
               {fiOpen && (
                 <div className="side-subgroup">
-                  {visibleFuelInvoiceLinks.map(link => (
+                  {visibleFuelInvoiceLinks.filter(l => WALLET_060_ENABLED || l.key !== "fuel-invoice-wallet").map(link => (
                     <TransitionNavLink key={link.key} to={{ pathname: link.to, search }} className={({ isActive }) => "side-link side-sublink" + (isActive ? " active" : "")}>
                       <span className="ic">{link.icon}</span> <span className="side-label">{link.label}</span>
                     </TransitionNavLink>
