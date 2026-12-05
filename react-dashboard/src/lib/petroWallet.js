@@ -20,7 +20,7 @@ export const ERROR_CODES = [
   "PETRO_WALLET_BEFORE_OPENING", "PETRO_WALLET_AMOUNT_MUST_BE_POSITIVE", "PETRO_WALLET_REQUEST_NUMBER_REQUIRED",
   "PETRO_WALLET_AMOUNT_MUST_NOT_BE_ZERO", "PETRO_WALLET_REASON_REQUIRED", "PETRO_WALLET_DUPLICATE_REQUEST_NUMBER",
   "PETRO_WALLET_IMPORT_EMPTY", "PETRO_WALLET_IMPORT_ROW_INVALID", "PETRO_WALLET_THRESHOLD_INVALID",
-  "PETRO_WALLET_APP_BALANCE_REQUIRED", "PETRO_WALLET_APPEND_ONLY",
+  "PETRO_WALLET_APP_BALANCE_REQUIRED", "PETRO_WALLET_APPEND_ONLY", "PETRO_WALLET_BAD_RANGE", "PETRO_WALLET_PROJECT_TOO_LONG",
 ];
 
 export function petroWalletError(error) {
@@ -296,4 +296,170 @@ export function lowBalanceNote(summary) {
     threshold: summary.low_days_threshold,
     loadedTo: summary.invoices_loaded_to,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Overview: periods, formats, the project cost split, the settlement export
+// ---------------------------------------------------------------------------
+
+// The cost split per project / person, the settlements and the outstanding advances.
+export const loadCostSplit = (from, to) => sb.rpc("petroapp_cost_split", { p_from: from, p_to: to, p_provider: PROVIDER });
+
+// Branch -> project: every Branch value seen on the invoices and every mapped one.
+export const loadBranchMapping = () => sb.rpc("petroapp_branch_mapping", { p_provider: PROVIDER });
+// An empty project removes the mapping.  Admin only.
+export const setBranchProject = (branch, project) => sb.rpc("petroapp_set_branch_project", { p_branch: branch ?? "", p_project: project ?? "" });
+// The advances not settled yet, one row per invoice; useType null = every use type.
+export const loadOutstandingInvoices = (useType = null) =>
+  sb.rpc("petroapp_outstanding_invoices", { p_use_type: useType, p_provider: PROVIDER });
+
+// The outstanding view for one use type (null = all): the month rows, oldest first, and
+// the total.  The database sends every month x use type row plus the subtotals (null =
+// "every"), so the people are counted once whichever filter is picked.
+export function outstandingView(rows, useType = null) {
+  const list = (rows || []).map(r => ({ ...r, count: Number(r.count), sar: Number(r.sar), waiting: Number(r.waiting), people: Number(r.people), oldest_days: Number(r.oldest_days) }));
+  const pick = (r) => (useType == null ? r.use_type == null : r.use_type === useType);
+  return {
+    months: list.filter(r => r.month != null && pick(r)).sort((a, b) => (a.month < b.month ? -1 : 1)),
+    total: list.find(r => r.month == null && pick(r)) || null,
+    useTypes: list.filter(r => r.month == null && r.use_type != null).sort((a, b) => b.sar - a.sar).map(r => ({ useType: r.use_type, count: r.count, sar: r.sar })),
+  };
+}
+
+// "2026-09" -> { y: 2026, m: 9 }
+export const monthParts = (ym) => ({ y: Number(ym.slice(0, 4)), m: Number(ym.slice(5, 7)) });
+
+// Unmapped values first, then the most invoices; the Branch as the user typed it.
+export function sortMapping(rows) {
+  return (rows || []).slice().sort((a, b) => ((a.project ? 1 : 0) - (b.project ? 1 : 0)) || (Number(b.invoices) - Number(a.invoices)) || String(a.branch).localeCompare(String(b.branch)));
+}
+
+const isoOf = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+
+// Half-month periods (1–15, 16–end) and whole months, newest first, from the opening
+// date's month up to today.  Each: { key, kind, from, to, y, m, half }.
+export function walletPeriods(openingDate, today) {
+  if (!openingDate || !today) return [];
+  const out = [];
+  let y = Number(today.slice(0, 4)); let m = Number(today.slice(5, 7));
+  const stopY = Number(openingDate.slice(0, 4)); const stopM = Number(openingDate.slice(5, 7));
+  while (y > stopY || (y === stopY && m >= stopM)) {
+    const end = lastDay(y, m);
+    const halves = [
+      { half: 2, from: isoOf(y, m, 16), to: isoOf(y, m, end) },
+      { half: 1, from: isoOf(y, m, 1), to: isoOf(y, m, 15) },
+    ].filter(h => h.from <= today && h.to >= openingDate);
+    for (const h of halves) out.push({ key: `h:${h.from}`, kind: "half", y, m, ...h });
+    out.push({ key: `m:${isoOf(y, m, 1)}`, kind: "month", y, m, half: null, from: isoOf(y, m, 1), to: isoOf(y, m, end) });
+    m -= 1; if (m === 0) { m = 12; y -= 1; }
+  }
+  return out;
+}
+
+// The half-month period a date falls in.
+export const periodOf = (date) => (Number(date.slice(8, 10)) <= 15 ? `h:${date.slice(0, 8)}01` : `h:${date.slice(0, 8)}16`);
+
+const dateLocale = (lang) => (lang === "ar" ? "ar-u-nu-latn" : "en-GB");
+// "27 Nov 2026" / "27 نوفمبر 2026": one date format everywhere, Latin digits.
+export function fmtDate(v, lang) {
+  if (!v) return "—";
+  return new Date(`${String(v).slice(0, 10)}T00:00:00Z`).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+export function fmtDayMonth(v, lang) {
+  return new Date(`${String(v).slice(0, 10)}T00:00:00Z`).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short", timeZone: "UTC" });
+}
+export function fmtMonth(y, m, lang) {
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString(dateLocale(lang), { month: "long", year: "numeric", timeZone: "UTC" });
+}
+// Whole riyals for the cards: "12,345".
+export function fmtWhole(v) {
+  const n = Number(v);
+  if (v == null || v === "" || Number.isNaN(n)) return "—";
+  return "‎" + Math.round(n).toLocaleString("en-US");
+}
+export const fmtPct = (part, whole) => (Number(whole) > 0 ? `${Math.round((Number(part) / Number(whole)) * 100)}%` : "—");
+
+// Balance at the end of each day from..to (the statement's running balance), and the
+// recharges in that window, for the balance chart.
+export function balanceSeries(statement, from, to) {
+  const rows = (statement || []).slice().sort((a, b) => (a.row_date < b.row_date ? -1 : a.row_date > b.row_date ? 1 : 0));
+  const points = [];
+  let i = 0; let last = null;
+  for (let d = from; d <= to; d = addOneDay(d)) {
+    while (i < rows.length && rows[i].row_date <= d) { last = Number(rows[i].running_balance); i++; }
+    if (last != null) points.push({ date: d, balance: last });
+  }
+  const recharges = rows.filter(r => r.row_kind === "recharge" && r.row_date >= from && r.row_date <= to)
+    .map(r => ({ date: r.row_date, amount: Number(r.money_in), request: r.request_number }));
+  return { points, recharges };
+}
+function addOneDay(s) {
+  const d = new Date(`${s}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+
+export const SETTLEMENT_STATUSES = ["overdue", "waiting", "settled"];
+// Overdue first, then the most still owed.
+export function sortPeople(people) {
+  const rank = { overdue: 0, waiting: 1, settled: 2 };
+  return (people || []).slice().sort((a, b) => (rank[a.status] - rank[b.status]) || (b.remaining - a.remaining) || (b.fuel - a.fuel));
+}
+
+// One sheet, numbers as numbers (2 decimals), the header row styled like the Invoices export.
+export async function downloadXlsx(fileName, sheetName, columns, rows) {
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(sheetName, { views: [{ state: "frozen", ySplit: 1 }] });
+  ws.columns = columns.map(c => ({ header: c.header, key: c.key, width: c.width || 16, style: c.money ? { numFmt: "#,##0.00" } : {} }));
+  ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
+  ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1F4D3D" } };
+  for (const r of rows) ws.addRow(r);
+  const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = fileName;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Period summary: what the wallet held at the start of a date range, what came in,
+// what went out, and what it held at the end.  Worked out from the statement, so it
+// always agrees with the running balance.
+// ---------------------------------------------------------------------------
+const money = (n) => Math.round(n * 100) / 100;
+
+export function periodSummary(statement, from, to, loadedTo) {
+  const rows = (statement || []).slice().sort((a, b) => (a.row_date < b.row_date ? -1 : a.row_date > b.row_date ? 1 : 0));
+  let opening = 0; let recharged = 0; let adjustments = 0; let spent = 0; let invoices = 0;
+  for (const r of rows) {
+    const inn = Number(r.money_in || 0); const out = Number(r.money_out || 0);
+    if (r.row_date < from) { opening = Number(r.running_balance); continue; }
+    if (r.row_date > to) break;
+    if (r.row_kind === "opening_balance") opening += inn - out; // the wallet starts inside the range
+    else if (r.row_kind === "recharge") recharged += inn;
+    else if (r.row_kind === "adjustment") adjustments += inn - out;
+    else if (r.row_kind === "invoices") { spent += out; invoices += Number(r.invoice_count || 0); }
+  }
+  const end = loadedTo && loadedTo < to ? loadedTo : to;
+  const days = end >= from ? Math.round((new Date(`${end}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / 86400000) + 1 : 0;
+  return {
+    from, to, opening: money(opening), recharged: money(recharged), adjustments: money(adjustments), spent: money(spent), invoices,
+    closing: money(opening + recharged + adjustments - spent), days, avg: days ? money(spent / days) : null, partial: !!loadedTo && loadedTo < to,
+  };
+}
+
+// The last n periods of one kind ("half" or "month") up to today, oldest first.
+export function comparePeriods(statement, periods, kind, n, loadedTo) {
+  return periods.filter(p => p.kind === kind).slice(0, n).reverse()
+    .map(p => ({ ...p, ...periodSummary(statement, p.from, p.to, loadedTo) }));
+}
+
+// A custom range kept inside opening date .. today, from <= to.
+export function clampRange(from, to, openingDate, today) {
+  let f = from || openingDate; let tt = to || today;
+  if (f < openingDate) f = openingDate;
+  if (tt > today) tt = today;
+  if (f > tt) [f, tt] = [tt, f];
+  return { from: f, to: tt };
 }

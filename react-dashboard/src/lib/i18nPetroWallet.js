@@ -1,5 +1,7 @@
 // PetroApp Wallet texts, merged into translations.ar.petroWallet / translations.en.petroWallet
 // by i18n.js.  Both languages must have exactly the same keys (src/lib/petroWallet.test.js).
+import { PETRO_WALLET_OV_I18N } from "./i18nPetroWalletOverview";
+
 export const PETRO_WALLET_I18N = {
   ar: {
     nav: "محفظة PetroApp",
@@ -184,6 +186,8 @@ export const PETRO_WALLET_I18N = {
       PETRO_WALLET_THRESHOLD_INVALID: "عدد الأيام من 1 لـ 60.",
       PETRO_WALLET_APP_BALANCE_REQUIRED: "اكتب الرصيد اللي في التطبيق.",
       PETRO_WALLET_APPEND_ONLY: "الحركات ما تتعدّلش ولا تتمسح. استخدم تسوية.",
+      PETRO_WALLET_BAD_RANGE: "تاريخ البداية لازم يكون قبل تاريخ النهاية.",
+      PETRO_WALLET_PROJECT_TOO_LONG: "اسم المشروع طويل. أقصى حاجة 40 حرف.",
     },
   },
   en: {
@@ -369,6 +373,11 @@ export const PETRO_WALLET_I18N = {
       PETRO_WALLET_THRESHOLD_INVALID: "Days must be from 1 to 60.",
       PETRO_WALLET_APP_BALANCE_REQUIRED: "Enter the balance shown in the app.",
       PETRO_WALLET_APPEND_ONLY: "Entries cannot be edited or deleted. Use an adjustment.",
+      PETRO_WALLET_BAD_RANGE: "The start date must be before the end date.",
+      PETRO_WALLET_PROJECT_TOO_LONG: "The project name is too long. 40 characters at most.",
     },
   },
 };
+
+PETRO_WALLET_I18N.ar.ov = PETRO_WALLET_OV_I18N.ar;
+PETRO_WALLET_I18N.en.ov = PETRO_WALLET_OV_I18N.en;

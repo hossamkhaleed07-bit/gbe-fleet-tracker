@@ -10,6 +10,7 @@ import { PETRO_WALLET_I18N } from "./i18nPetroWallet";
 import {
   ENTRY_TYPES, ERROR_CODES, HEADER_ALIASES, ROW_KINDS, filterStatement, findColumns, lowBalanceNote, parseAmount, parseDate,
   parseRechargeRows, petroWalletErrorMessage, planImport, statementTotals,
+  balanceSeries, clampRange, comparePeriods, fmtDate, fmtWhole, monthParts, outstandingView, periodOf, periodSummary, sortMapping, sortPeople, walletPeriods,
 } from "./petroWallet";
 
 const t = (key, vars) => translate("en", key, vars);
@@ -182,5 +183,121 @@ describe("translations", () => {
     ];
     const missing = [...used, ...built].filter(k => ["ar", "en"].some(lang => translate(lang, k) === k));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("overview helpers", () => {
+  it("half-month and month periods from the opening month to today, newest first", () => {
+    const p = walletPeriods("2026-10-05", "2026-11-20");
+    expect(p.map(x => x.key)).toEqual(["h:2026-11-16", "h:2026-11-01", "m:2026-11-01", "h:2026-10-16", "h:2026-10-01", "m:2026-10-01"]);
+    expect(p.find(x => x.key === "h:2026-11-16").to).toBe("2026-11-30");
+    expect(walletPeriods("2026-02-01", "2026-02-20")[0].to).toBe("2026-02-28");
+  });
+
+  it("the period a date falls in: the 15th is in the first half, the 16th in the second", () => {
+    expect(periodOf("2026-11-15")).toBe("h:2026-11-01");
+    expect(periodOf("2026-11-16")).toBe("h:2026-11-16");
+  });
+
+  it("end-of-day balance for every day, carried over days with no rows, and the recharges", () => {
+    const st = [
+      { row_date: "2026-11-01", row_kind: "opening_balance", running_balance: 100 },
+      { row_date: "2026-11-02", row_kind: "invoices", running_balance: 80 },
+      { row_date: "2026-11-04", row_kind: "recharge", running_balance: 180, money_in: 100, request_number: "R1" },
+      { row_date: "2026-11-04", row_kind: "invoices", running_balance: 170 },
+    ];
+    const s = balanceSeries(st, "2026-11-02", "2026-11-04");
+    expect(s.points).toEqual([{ date: "2026-11-02", balance: 80 }, { date: "2026-11-03", balance: 80 }, { date: "2026-11-04", balance: 170 }]);
+    expect(s.recharges).toEqual([{ date: "2026-11-04", amount: 100, request: "R1" }]);
+  });
+
+  it("settlement rows: overdue first, then the most still owed", () => {
+    const rows = [
+      { key: "a", status: "settled", remaining: 0, fuel: 9 }, { key: "b", status: "waiting", remaining: 5, fuel: 5 },
+      { key: "c", status: "overdue", remaining: 1, fuel: 1 }, { key: "d", status: "waiting", remaining: 7, fuel: 7 },
+    ];
+    expect(sortPeople(rows).map(r => r.key)).toEqual(["c", "d", "b", "a"]);
+  });
+
+  it("one date format with Latin digits, whole riyals on cards", () => {
+    expect(fmtDate("2026-11-27", "en")).toBe("27 Nov 2026");
+    expect(fmtDate("2026-11-27", "ar")).toMatch(/^27 .+ 2026$/);
+    expect(fmtWhole(12345.67)).toBe("‎12,346");
+  });
+});
+
+describe("period summary", () => {
+  // opening 1,000 on 1 Nov; invoices 100 a day; a recharge of 500 on 3 Nov; an adjustment of -10 on 4 Nov
+  const st = [
+    { row_date: "2026-11-01", row_kind: "opening_balance", money_in: 1000, money_out: 0, running_balance: 1000 },
+    { row_date: "2026-11-01", row_kind: "invoices", money_in: 0, money_out: 100, running_balance: 900, invoice_count: 2 },
+    { row_date: "2026-11-02", row_kind: "invoices", money_in: 0, money_out: 100, running_balance: 800, invoice_count: 1 },
+    { row_date: "2026-11-03", row_kind: "recharge", money_in: 500, money_out: 0, running_balance: 1300 },
+    { row_date: "2026-11-03", row_kind: "invoices", money_in: 0, money_out: 100, running_balance: 1200, invoice_count: 3 },
+    { row_date: "2026-11-04", row_kind: "adjustment", money_in: 0, money_out: 10, running_balance: 1190 },
+    { row_date: "2026-11-04", row_kind: "invoices", money_in: 0, money_out: 100, running_balance: 1090, invoice_count: 1 },
+  ];
+
+  it("a range starting on the opening day opens with the opening balance", () => {
+    expect(periodSummary(st, "2026-11-01", "2026-11-02", "2026-11-04")).toMatchObject({ opening: 1000, recharged: 0, spent: 200, closing: 800, invoices: 3, days: 2, avg: 100 });
+  });
+
+  it("a later range opens with the balance at the end of the day before, and closes on the running balance", () => {
+    const p = periodSummary(st, "2026-11-03", "2026-11-04", "2026-11-04");
+    expect(p).toMatchObject({ opening: 800, recharged: 500, adjustments: -10, spent: 200, closing: 1090 });
+    expect(p.closing).toBe(st[st.length - 1].running_balance);
+  });
+
+  it("a range past the last loaded invoice counts days only up to it", () => {
+    expect(periodSummary(st, "2026-11-03", "2026-11-15", "2026-11-04")).toMatchObject({ days: 2, avg: 100, partial: true, closing: 1090 });
+  });
+
+  it("each period's closing is the next one's opening", () => {
+    const periods = walletPeriods("2026-11-01", "2026-12-05");
+    const rows = comparePeriods(st, periods, "half", 3, "2026-11-04");
+    expect(rows.map(r => r.key)).toEqual(["h:2026-11-01", "h:2026-11-16", "h:2026-12-01"]);
+    for (let i = 1; i < rows.length; i++) expect(rows[i].opening).toBe(rows[i - 1].closing);
+  });
+
+  it("custom ranges stay between the opening date and today, in order", () => {
+    expect(clampRange("2026-10-01", "2026-12-31", "2026-11-01", "2026-12-05")).toEqual({ from: "2026-11-01", to: "2026-12-05" });
+    expect(clampRange("2026-11-20", "2026-11-10", "2026-11-01", "2026-12-05")).toEqual({ from: "2026-11-10", to: "2026-11-20" });
+  });
+});
+
+describe("outstanding advances and branch mapping", () => {
+  // as petroapp_cost_split sends them: month x use type rows plus the subtotals (null = every)
+  const rows = [
+    { month: "2026-10", use_type: null, count: 1, sar: "70", waiting: 0, people: 1, oldest_days: 61 },
+    { month: "2026-10", use_type: "SUP Use", count: 1, sar: "70", waiting: 0, people: 1, oldest_days: 61 },
+    { month: "2026-09", use_type: null, count: 3, sar: "160", waiting: 0, people: 2, oldest_days: 86 },
+    { month: "2026-09", use_type: "DA Use", count: 2, sar: "150", waiting: 0, people: 2, oldest_days: 86 },
+    { month: "2026-09", use_type: "SUP Use", count: 1, sar: "10", waiting: 0, people: 1, oldest_days: 70 },
+    { month: null, use_type: null, count: 4, sar: "230", waiting: 0, people: 2, oldest_days: 86 },
+    { month: null, use_type: "DA Use", count: 2, sar: "150", waiting: 0, people: 2, oldest_days: 86 },
+    { month: null, use_type: "SUP Use", count: 2, sar: "80", waiting: 0, people: 1, oldest_days: 70 },
+  ];
+
+  it("all use types: the month subtotals oldest first, people counted once", () => {
+    const v = outstandingView(rows);
+    expect(v.months.map(m => [m.month, m.sar, m.people])).toEqual([["2026-09", 160, 2], ["2026-10", 70, 1]]);
+    expect(v.total).toMatchObject({ count: 4, sar: 230, people: 2 });
+    expect(v.useTypes).toEqual([{ useType: "DA Use", count: 2, sar: 150 }, { useType: "SUP Use", count: 2, sar: 80 }]);
+  });
+
+  it("one use type: only its rows and its own total", () => {
+    const v = outstandingView(rows, "SUP Use");
+    expect(v.months.map(m => [m.month, m.sar])).toEqual([["2026-09", 10], ["2026-10", 70]]);
+    expect(v.total).toMatchObject({ count: 2, sar: 80, people: 1 });
+    expect(outstandingView([], "SUP Use")).toEqual({ months: [], total: null, useTypes: [] });
+    expect(monthParts("2026-09")).toEqual({ y: 2026, m: 9 });
+  });
+
+  it("branch mapping: unmapped first, then the most invoices", () => {
+    const m = [
+      { branch: "FDP", project: "FDP", invoices: 900 }, { branch: "GBE-CRD-4", project: null, invoices: 3 },
+      { branch: "", project: null, invoices: 12 }, { branch: "LMS", project: "LMS", invoices: 50 },
+    ];
+    expect(sortMapping(m).map(r => r.branch)).toEqual(["", "GBE-CRD-4", "FDP", "LMS"]);
   });
 });

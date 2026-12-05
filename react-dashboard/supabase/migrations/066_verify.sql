@@ -62,3 +62,36 @@ from o;
 -- 6) Later: entries per type and source
 select entry_type, source, count(*) as entries, sum(amount) as total
 from public.petroapp_wallet_entries group by rollup (1, 2) order by 1 nulls last, 2 nulls last;
+
+-- 7) Cost split installed: expect nine true
+select
+  to_regclass('public.petroapp_branch_projects') is not null                                 as has_mapping,
+  to_regclass('public.petroapp_branch_project_log') is not null                              as has_mapping_log,
+  to_regclass('public.fuel_invoice_status_history') is not null                              as has_history,
+  exists (select 1 from pg_trigger where tgname = 'fuel_invoice_status_history_log'
+          and tgrelid = 'public.fuel_invoice_records'::regclass)                             as has_history_trigger,
+  exists (select 1 from pg_trigger where tgname = 'fuel_invoice_status_history_append_only') as history_append_only,
+  to_regprocedure('public.petroapp_cost_split(date,date,text)') is not null                  as has_split,
+  to_regprocedure('public.petroapp_outstanding_invoices(text,text)') is not null             as has_outstanding,
+  to_regprocedure('public.petroapp_set_branch_project(text,text)') is not null               as has_set_mapping,
+  to_regprocedure('public.petroapp_branch_mapping(text)') is not null                        as has_mapping_list;
+
+-- 8) Right after the migration: four mappings (FDP, ADM, JDL Van -> JDL, LMS) and an
+--    empty history.  Expect four rows, then history_rows = 0
+select branch, project from public.petroapp_branch_projects order by branch;
+select count(*) as history_rows from public.fuel_invoice_status_history;
+
+-- 9) Later: the history at work (counts only).  Every new invoice adds an 'insert'
+--    row; every change of status, NID or deduction code adds an 'update' row.
+select change, new_status, count(*) as rows_, min(changed_at) as first_at, max(changed_at) as last_at
+from public.fuel_invoice_status_history group by 1, 2 order by 1, 2;
+
+-- 10) Cost split access: expect false, false, false, false, false, true, true, true
+select has_function_privilege('anon', 'public.petroapp_cost_split(date,date,text)', 'execute')             as anon_can_split,
+       has_table_privilege('authenticated', 'public.petroapp_branch_projects', 'insert')                  as direct_mapping_insert,
+       has_table_privilege('authenticated', 'public.fuel_invoice_status_history', 'insert')               as direct_history_insert,
+       has_table_privilege('authenticated', 'public.fuel_invoice_status_history', 'delete')               as direct_history_delete,
+       has_function_privilege('authenticated', 'private.petroapp_invoices(text)', 'execute')              as private_invoices,
+       has_function_privilege('authenticated', 'public.petroapp_cost_split(date,date,text)', 'execute')   as signed_in_can_split,
+       (select relrowsecurity from pg_class where oid = 'public.petroapp_branch_projects'::regclass)      as mapping_rls_on,
+       (select relrowsecurity from pg_class where oid = 'public.fuel_invoice_status_history'::regclass)    as history_rls_on;

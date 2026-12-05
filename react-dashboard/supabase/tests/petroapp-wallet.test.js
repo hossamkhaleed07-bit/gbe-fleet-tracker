@@ -340,10 +340,14 @@ describe("install and rollback", () => {
 
   it("rollback removes everything 066 added, and 066 can run again", async () => {
     await db.exec(ROLLBACK);
-    const left = (await db.query(`select count(*)::int as n from pg_class where relname like 'petroapp_wallet%'`)).rows[0].n;
+    const left = (await db.query(`select count(*)::int as n from pg_class
+      where relname like 'petroapp%' or relname like 'fuel_invoice_status_history%'`)).rows[0].n;
     expect(left).toBe(0);
-    const fns = (await db.query(`select count(*)::int as n from pg_proc where proname like 'petroapp_wallet%'`)).rows[0].n;
+    const fns = (await db.query(`select count(*)::int as n from pg_proc
+      where proname like 'petroapp%' or proname = 'fuel_invoice_status_log'`)).rows[0].n;
     expect(fns).toBe(0);
+    const triggers = (await db.query(`select count(*)::int as n from pg_trigger where tgname = 'fuel_invoice_status_history_log'`)).rows[0].n;
+    expect(triggers).toBe(0);
     await db.exec(MIGRATION);
     expect((await summary()).has_opening).toBe(false);
   });
