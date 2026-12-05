@@ -1,4 +1,5 @@
 import { WALLET_I18N } from "./i18nWallet";
+import { PETRO_WALLET_I18N } from "./i18nPetroWallet";
 
 export const translations = {
   ar: {
@@ -702,6 +703,7 @@ export const translations = {
       activeSubtitleReason: "{name} — بواسطة {by}: {reason}",
     },
     wallet: WALLET_I18N.ar,
+    petroWallet: PETRO_WALLET_I18N.ar,
   },
   en: {
     common: {
@@ -1404,6 +1406,7 @@ export const translations = {
       activeSubtitleReason: "{name} — by {by}: {reason}",
     },
     wallet: WALLET_I18N.en,
+    petroWallet: PETRO_WALLET_I18N.en,
   },
 };
 

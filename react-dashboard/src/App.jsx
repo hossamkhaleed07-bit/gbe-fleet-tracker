@@ -37,6 +37,7 @@ const FuelInvoices = lazy(() => import("./pages/FuelInvoices"));
 const FuelUsageReport = lazy(() => import("./pages/FuelUsageReport"));
 const OilChanges = lazy(() => import("./pages/OilChanges"));
 const WalletOverview = lazy(() => import("./pages/WalletOverview"));
+const PetroAppWallet = lazy(() => import("./pages/PetroAppWallet"));
 // Visual prototype — standalone full-screen page (no sidebar), mock data only.
 const FormResponseDemo = lazy(() => import("./pages/FormResponseDemo"));
 
@@ -101,6 +102,7 @@ export default function App() {
                 <Route path="/fuel-invoice/invoices" element={<FuelInvoices />} />
                 <Route path="/fuel-invoice/usage-report" element={<FuelUsageReport />} />
                 <Route path="/fuel-invoice/wallet" element={<WalletOverview />} />
+                <Route path="/fuel-invoice/petroapp-wallet" element={<PetroAppWallet />} />
                 {/* old addresses keep working */}
                 <Route path="/fuel-invoice/entries" element={<Navigate to="/fuel-invoice/invoices" replace />} />
                 <Route path="/fuel-invoice/database" element={<Navigate to="/fuel-invoice/invoices" replace />} />
