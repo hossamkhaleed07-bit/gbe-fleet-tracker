@@ -528,6 +528,8 @@
   }
   .fi-bottom-bar .cards-count { margin: 0; }
 
+  .fi-delete-progress { height: 8px; border-radius: 999px; background: var(--plane); overflow: hidden; }
+  .fi-delete-progress > div { height: 100%; background: var(--critical); transition: width 0.2s ease; }
   .fi-incomplete-note { font-size: 0.8rem; font-weight: 600; color: var(--c-orange-ink); white-space: nowrap; }
   .fi-link-btn { background: none; border: none; padding: 0; font: inherit; font-size: 0.8rem; color: var(--blue); cursor: pointer; text-decoration: underline; white-space: nowrap; }
   .fi-sel-stats { display: inline-flex; gap: 0.9rem; align-items: center; font-size: 0.8rem; color: var(--ink-muted); white-space: nowrap; }

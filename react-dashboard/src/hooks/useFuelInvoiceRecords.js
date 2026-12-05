@@ -3,6 +3,7 @@ import { sb } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { cacheGet, cacheSet } from "../lib/fuelInvoiceCache";
 import { GENERATED_COLUMNS, invoiceKey } from "../lib/fuelInvoice";
+import { deleteInBatches } from "../lib/batchDelete";
 
 const PAGE_SIZE = 1000;
 
@@ -325,14 +326,20 @@ export function useFuelInvoiceRecords() {
     };
   }
 
-  async function deleteRecords(ids) {
+  // Deletes in batches of DELETE_BATCH_SIZE (see lib/batchDelete.js). Rows of a
+  // batch that went through leave `records` straight away, so a failure part-way
+  // leaves `records` matching the database.
+  // Resolves to { deletedIds, remainingIds, error } (error null when all deleted).
+  async function deleteRecords(ids, { onProgress } = {}) {
     mutationsRef.current++;
-    const { error: err } = await sb.from("fuel_invoice_records").delete().in("id", ids);
-    if (err) return { error: err };
-    const idSet = new Set(ids);
-    recordsRef.current = recordsRef.current.filter(r => !idSet.has(r.id));
-    setRecords([...recordsRef.current]);
-    return {};
+    return deleteInBatches(ids, async batch => {
+      const { error: err } = await sb.from("fuel_invoice_records").delete().in("id", batch);
+      if (err) return { error: err };
+      const idSet = new Set(batch);
+      recordsRef.current = recordsRef.current.filter(r => !idSet.has(r.id));
+      setRecords([...recordsRef.current]);
+      return {};
+    }, { onProgress });
   }
 
   return { records, loading, error, syncVersion, reload: load, createRecord, updateRecord, deleteRecords, bulkUpsert, insertNewRows };

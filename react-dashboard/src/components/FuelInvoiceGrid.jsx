@@ -14,7 +14,8 @@ import { makeSelectDsgColumn, makeReadOnlyDsgColumn, dsgDateColumn } from "./fue
 import { STAT_KEYS, buildClipboardTable, writeClipboard, stripPastedHeadingRow } from "../lib/fuelInvoiceClipboard";
 import { computeAutofitWidth, loadStoredColumnWidths, saveStoredColumnWidths, MIN_WIDTH, MAX_WIDTH } from "../lib/fuelInvoiceColumnWidths";
 import { WALLET_060_ENABLED, loadInvoiceWalletState, walletError } from "../lib/wallet";
-import { ReverseInvoiceDialog } from "./WalletDialogs";
+import { ReverseInvoiceDialog, WalletModal } from "./WalletDialogs";
+import { DELETE_BATCH_SIZE } from "../lib/batchDelete";
 import "../wallet.css";
 
 // Right-click menu: the grid's own items plus "Copy with headers" right after "Copy".
@@ -42,6 +43,7 @@ const SAVED_FIELD_KEYS = [
   "entry_date", "card_type", "status", "use_type", "branch", "nid", "deduction_code", "remarks", "row_color",
 ];
 const TOTALS_ROW_H = 40;
+const fmtSar = n => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const BOTTOM_BAR_H = 46;
 
 // Column labels/minimums + how each one's displayed text is derived, shared
@@ -372,6 +374,12 @@ export default function FuelInvoiceGrid() {
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
   const [exporting, setExporting] = useState(false);
+  // Deleting saved rows: the confirmation (count, total SAR, export first), then
+  // the progress / outcome panel. While either is up, the grid takes no changes.
+  const [deleteConfirm, setDeleteConfirm] = useState(null); // { newValue, operations, previousFiltered, rows, totalCost }
+  const [deleteStatus, setDeleteStatus] = useState(null);   // { done, total, failed?: { deleted, remaining, msg } }
+  const deleteBusyRef = useRef(false);
+  const deleteConfirmRef = useRef(null);
   const gridWrapRef = useRef(null);
   const { t } = useLang();
   const tRef = useRef(t);
@@ -532,11 +540,11 @@ export default function FuelInvoiceGrid() {
   // Exports every row matching the current filters/search (displayRows is the
   // full filtered set, not just what's virtualised on screen). Read-only:
   // nothing is written to the database.
-  async function handleExport() {
+  async function handleExport(rows = displayRowsRef.current) {
     if (exporting) return;
     setExporting(true);
     try {
-      const n = await exportFuelInvoiceXlsx(displayRowsRef.current, new Date().toLocaleDateString("en-CA"));
+      const n = await exportFuelInvoiceXlsx(rows, new Date().toLocaleDateString("en-CA"));
       if (n === 0) showToast("No records to export", "error");
       else showToast(`Exported ${n.toLocaleString()} record${n === 1 ? "" : "s"} to Excel`);
     } catch (err) {
@@ -895,28 +903,49 @@ export default function FuelInvoiceGrid() {
   // react-datasheet-grid batches a whole paste (or a whole typed edit) into
   // one contiguous operation per affected range — so a 200-row paste is one
   // CREATE operation here, saved with a single request, not 200 separate ones.
-  async function handleChange(newValue, operations) {
-    const previousFiltered = displayRowsRef.current;
-    undoStackRef.current.push(allRowsRef.current);
+  async function handleChange(newValue, operations, previousFiltered = displayRowsRef.current) {
+    const before = allRowsRef.current;
+    undoStackRef.current.push(before);
     if (undoStackRef.current.length > MAX_UNDO) undoStackRef.current.shift();
     mergeIntoAllRows(newValue, previousFiltered, operations);
 
+    // Saved rows removed by this change are deleted first, in batches of 200
+    // (lib/batchDelete.js), with a progress panel when there is more than one batch.
+    const removedIds = [];
+    for (const op of operations) {
+      if (op.type === "DELETE") removedIds.push(...previousFiltered.slice(op.fromRowIndex, op.toRowIndex).map(r => r.id).filter(Boolean));
+    }
+    if (removedIds.length) {
+      deleteBusyRef.current = true;
+      const showProgress = removedIds.length > DELETE_BATCH_SIZE;
+      const { deletedIds, remainingIds, error } = await deleteRecords(removedIds, {
+        onProgress: showProgress ? p => setDeleteStatus({ ...p }) : undefined,
+      });
+      deleteBusyRef.current = false;
+      if (error) {
+        const msg = friendlySaveError(error);
+        if (!deletedIds.length) {
+          // nothing was deleted (e.g. an invoice charged to the wallet): put the rows back
+          if (undoStackRef.current.at(-1) === before) undoStackRef.current.pop();
+          setAllRows(before);
+          setDeleteStatus(null);
+          showToast(tRef.current("fuelInvoice.saveFailed", { msg }), "error");
+          return;
+        }
+        // Part-way: the grid shows exactly what is in the database. The rows still
+        // there come back where they were; Ctrl+Z (this session) restores the deleted ones.
+        const gone = new Set(deletedIds);
+        setAllRows(before.filter(r => !r.id || !gone.has(r.id)));
+        setDeleteStatus({ done: deletedIds.length, total: removedIds.length, failed: { deleted: deletedIds.length, remaining: remainingIds.length, msg } });
+        return;
+      }
+      if (showProgress) setDeleteStatus(null);
+      showToast(`Deleted ${removedIds.length.toLocaleString("en-US")} record${removedIds.length === 1 ? "" : "s"}`);
+    }
+
     const summary = { added: 0, duplicates: [], incomplete: 0 };
     for (const op of operations) {
-      if (op.type === "DELETE") {
-        const removedIds = previousFiltered.slice(op.fromRowIndex, op.toRowIndex).map(r => r.id).filter(Boolean);
-        if (removedIds.length) {
-          const { error } = await deleteRecords(removedIds);
-          if (error) {
-            // nothing was deleted (e.g. an invoice charged to the wallet): put the rows back
-            const before = undoStackRef.current.pop();
-            if (before) setAllRows(before);
-            showToast(tRef.current("fuelInvoice.saveFailed", { msg: friendlySaveError(error) }), "error");
-            return;
-          }
-        }
-        continue;
-      }
+      if (op.type === "DELETE") continue;
       // CREATE or UPDATE
       const slice = newValue.slice(op.fromRowIndex, op.toRowIndex);
       // Saved rows are only sent if something really changed (pasting the same
@@ -974,6 +1003,8 @@ export default function FuelInvoiceGrid() {
     // Read-only users (e.g. a fleet manager): the grid already disables the cells,
     // but a paste onto one still reports a (no-op) change. Never send anything.
     if (!canEditRef.current) return;
+    // A delete is being confirmed or is running: take no other change meanwhile.
+    if (deleteBusyRef.current || deleteConfirmRef.current) return;
     const current = displayRowsRef.current;
     let savedToDelete = 0;
     for (const op of operations) {
@@ -1003,12 +1034,31 @@ export default function FuelInvoiceGrid() {
       return;
     }
     if (savedToDelete > 0) {
-      const msg = savedToDelete === 1
-        ? "Delete 1 saved record from the database?"
-        : `Delete ${savedToDelete.toLocaleString()} saved records from the database?\n\nThis removes them for everyone.`;
-      if (!window.confirm(msg)) return;
+      // Ask first (count, total SAR, export first). The grid is controlled: until the
+      // user confirms nothing changes; the rows to delete are taken from the view as
+      // it is now, so a realtime update meanwhile cannot shift them.
+      const rows = [];
+      for (const op of operations) {
+        if (op.type === "DELETE") rows.push(...current.slice(op.fromRowIndex, op.toRowIndex).filter(r => r.id));
+      }
+      const totalCost = rows.reduce((sum, r) => { const c = Number(r.cost); return Number.isFinite(c) ? sum + c : sum; }, 0);
+      const pending = { newValue, operations, previousFiltered: current, rows, totalCost };
+      deleteConfirmRef.current = pending;
+      setDeleteConfirm(pending);
+      return;
     }
     return handleChange(newValue, operations);
+  }
+
+  function confirmDelete() {
+    const c = deleteConfirmRef.current;
+    deleteConfirmRef.current = null;
+    setDeleteConfirm(null);
+    if (c) handleChange(c.newValue, c.operations, c.previousFiltered);
+  }
+  function cancelDelete() {
+    deleteConfirmRef.current = null;
+    setDeleteConfirm(null);
   }
 
   // Ctrl+Z: restore the previous full-row-list snapshot, then reconcile
@@ -1017,6 +1067,7 @@ export default function FuelInvoiceGrid() {
   // values differ between the two snapshots get saved back to their
   // restored values.
   async function handleUndo() {
+    if (deleteBusyRef.current || deleteConfirmRef.current) return;
     const restored = undoStackRef.current.pop();
     if (!restored) return;
     const current = allRowsRef.current;
@@ -1167,7 +1218,7 @@ export default function FuelInvoiceGrid() {
             <Maximize2 size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
             AutoFit columns
           </button>
-          <button className="btn pill-add-btn" onClick={handleExport} disabled={exporting} title="Download the currently filtered records as .xlsx">
+          <button className="btn pill-add-btn" onClick={() => handleExport()} disabled={exporting} title="Download the currently filtered records as .xlsx">
             <Download size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
             {exporting ? "Exporting…" : "Export to Excel"}
           </button>
@@ -1291,6 +1342,62 @@ export default function FuelInvoiceGrid() {
             );
           })()}
         </div>
+      )}
+      {deleteConfirm && (
+        <WalletModal title="Delete invoices" onClose={cancelDelete}>
+          <div className="wlt-modal-body">
+            <p style={{ margin: 0 }}>
+              Delete <b>{deleteConfirm.rows.length.toLocaleString("en-US")}</b> saved invoice{deleteConfirm.rows.length === 1 ? "" : "s"},
+              total <b>{fmtSar(deleteConfirm.totalCost)} SAR</b>, from the database?
+            </p>
+            <p className="wlt-help" style={{ margin: 0 }}>
+              This removes them for everyone. Ctrl+Z puts them back, but only in this session.
+              Export them to Excel first to keep a copy.
+            </p>
+            <div className="wlt-modal-foot">
+              <button type="button" className="btn" onClick={() => handleExport(deleteConfirm.rows)} disabled={exporting}>
+                <Download size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
+                {exporting ? "Exporting…" : "Export these to Excel"}
+              </button>
+              <span style={{ flex: 1 }} />
+              <button type="button" className="btn" onClick={cancelDelete}>Cancel</button>
+              <button type="button" className="btn btn-danger" onClick={confirmDelete}>
+                Delete {deleteConfirm.rows.length.toLocaleString("en-US")}
+              </button>
+            </div>
+          </div>
+        </WalletModal>
+      )}
+      {deleteStatus && (
+        deleteStatus.failed ? (
+          <WalletModal title="Delete stopped" onClose={() => setDeleteStatus(null)}>
+            <div className="wlt-modal-body">
+              <p style={{ margin: 0 }}>
+                Deleted <b>{deleteStatus.failed.deleted.toLocaleString("en-US")}</b> of {deleteStatus.total.toLocaleString("en-US")}.{" "}
+                <b>{deleteStatus.failed.remaining.toLocaleString("en-US")}</b> were not deleted and are back in the grid.
+              </p>
+              <div className="wlt-error" role="alert">{deleteStatus.failed.msg}</div>
+              <p className="wlt-help" style={{ margin: 0 }}>Select the remaining rows and delete again to retry.</p>
+              <div className="wlt-modal-foot">
+                <button type="button" className="btn btn-primary" onClick={() => setDeleteStatus(null)}>OK</button>
+              </div>
+            </div>
+          </WalletModal>
+        ) : (
+          <div className="wlt-backdrop">
+            <div className="wlt-modal" role="dialog" aria-modal="true" aria-label="Deleting">
+              <div className="wlt-modal-body">
+                <p style={{ margin: 0 }} aria-live="polite">
+                  Deleting {deleteStatus.done.toLocaleString("en-US")} / {deleteStatus.total.toLocaleString("en-US")}…
+                </p>
+                <div className="fi-delete-progress">
+                  <div style={{ width: `${deleteStatus.total ? (100 * deleteStatus.done) / deleteStatus.total : 0}%` }} />
+                </div>
+                <p className="wlt-help" style={{ margin: 0 }}>Keep this page open until it finishes.</p>
+              </div>
+            </div>
+          </div>
+        )
       )}
       {reverseDialog && (
         <ReverseInvoiceDialog
