@@ -26,7 +26,9 @@ function pillStyle(colorKey) {
   return { backgroundColor: `var(--${colorKey}-bg)`, color: `var(--${colorKey}-ink)` };
 }
 
-export function makeSelectDsgColumn(fieldKey, getOptions) {
+// `normalizePaste` (optional) turns pasted text into the stored value
+// (Status: "added " -> "Added").
+export function makeSelectDsgColumn(fieldKey, getOptions, normalizePaste) {
   function SelectCell({ active, rowData, setRowData, disabled }) {
     const style = pillStyle(fieldColorKey(fieldKey, rowData));
     if (!active) {
@@ -59,7 +61,7 @@ export function makeSelectDsgColumn(fieldKey, getOptions) {
     component: SelectCell,
     deleteValue: () => null,
     copyValue: ({ rowData }) => rowData ?? "",
-    pasteValue: ({ value }) => (value || "").trim() || null,
+    pasteValue: ({ value }) => (normalizePaste ? normalizePaste(value) : (value || "").trim() || null),
     isCellEmpty: ({ rowData }) => !rowData,
   };
 }

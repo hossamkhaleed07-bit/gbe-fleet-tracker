@@ -9,7 +9,7 @@ import { useToast } from "../contexts/ToastContext";
 import { exportFuelInvoiceXlsx } from "../lib/fuelInvoiceExport";
 import { useFuelInvoiceRecords } from "../hooks/useFuelInvoiceRecords";
 import { useLang } from "../contexts/LanguageContext";
-import { FUEL_INVOICE_FIELDS, SELECT_FIELD_KEYS, distinctValues, computeAmountVat, money, ROW_COLOR_OPTIONS, missingRequiredFields, isBlankRow, invoiceKey } from "../lib/fuelInvoice";
+import { FUEL_INVOICE_FIELDS, SELECT_FIELD_KEYS, distinctValues, computeAmountVat, money, ROW_COLOR_OPTIONS, missingRequiredFields, isBlankRow, invoiceKey, STATUS_OPTIONS, normalizeStatus, NO_STATUS_FILTER, hasValidStatus, matchesFieldFilter, withStatus } from "../lib/fuelInvoice";
 import { makeSelectDsgColumn, makeReadOnlyDsgColumn, dsgDateColumn } from "./fuelInvoiceDsgColumns";
 import { STAT_KEYS, buildClipboardTable, writeClipboard, stripPastedHeadingRow } from "../lib/fuelInvoiceClipboard";
 import { computeAutofitWidth, loadStoredColumnWidths, saveStoredColumnWidths, MIN_WIDTH, MAX_WIDTH } from "../lib/fuelInvoiceColumnWidths";
@@ -17,18 +17,40 @@ import { WALLET_060_ENABLED, loadInvoiceWalletState, walletError } from "../lib/
 import { ReverseInvoiceDialog } from "./WalletDialogs";
 import "../wallet.css";
 
-// Right-click menu: the grid's own items plus "Copy with headers" right after "Copy".
-// The grid renders this component itself, so it reaches the page's copy function
-// through this small holder (set on every render of FuelInvoiceGrid).
+// Right-click menu: the grid's own items plus "Copy with headers" right after "Copy",
+// and (for an admin) "Set status" for every selected row.
+// The grid renders this component itself, so it reaches the page's functions
+// through these small holders (set on every render of FuelInvoiceGrid).
 const copyWithHeadersRef = { current: null };
-const BaseContextMenu = createContextMenuComponent(item => (item.type === "COPY_WITH_HEADERS" ? "Copy with headers" : renderContextMenuItem(item)));
+const setStatusRef = { current: null }; // null when the user cannot edit
+const BaseContextMenu = createContextMenuComponent(item => {
+  if (item.type === "COPY_WITH_HEADERS") return "Copy with headers";
+  if (item.status) return <>Set status: <b>{item.status}</b>{item.count > 1 ? ` (${item.count} rows)` : ""}</>;
+  return renderContextMenuItem(item);
+});
 function FiContextMenu(props) {
   const items = [];
   for (const it of props.items) {
     items.push(it);
     if (it.type === "COPY") items.push({ type: "COPY_WITH_HEADERS", action: () => { copyWithHeadersRef.current?.(); props.close(); } });
   }
-  return <BaseContextMenu {...props} items={items} />;
+  const setStatus = setStatusRef.current;
+  const count = setStatus?.count() || 0;
+  if (count) {
+    for (const status of STATUS_OPTIONS) {
+      // the grid keys menu items by `type`, so each needs its own
+      items.push({ type: `SET_STATUS:${status}`, status, count, action: () => { setStatus.apply(status); props.close(); } });
+    }
+  }
+  // The grid opens the menu at the click point; near the bottom of the window it
+  // would run off-screen, so it is moved up just enough to fit.
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    const el = document.querySelector(".dsg-context-menu");
+    if (el && el.offsetHeight !== height) setHeight(el.offsetHeight);
+  });
+  const top = Math.max(8, Math.min(props.clientY, window.innerHeight - height - 8));
+  return <BaseContextMenu {...props} clientY={top} items={items} />;
 }
 
 const NID_TEXT_COLUMN = createTextColumn(); // plain text — never coerced to a number, so leading zeros survive
@@ -187,8 +209,10 @@ function useFilterPopover(filterKey, openKey, setOpenKey) {
 // Selecting an option (or "All ...") applies it immediately and closes the
 // panel, same semantics as the native select it replaces — no multi-select,
 // preserving the existing single-value-per-field filter logic exactly.
-function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey, onSelect }) {
+// `extraOptions` ([{ value, label }]) are shown first, e.g. Status: "No status".
+function FilterDropdown({ filterKey, label, value, options, extraOptions = [], openKey, setOpenKey, onSelect }) {
   const { btnRef, panelRef, pos, isOpen, toggle } = useFilterPopover(filterKey, openKey, setOpenKey);
+  const valueLabel = extraOptions.find(o => o.value === value)?.label ?? value;
   const [search, setSearch] = useState("");
   useEffect(() => { if (isOpen) setSearch(""); }, [isOpen]);
 
@@ -204,7 +228,7 @@ function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey,
         className={"filter-pill" + (value ? " filter-pill-active" : "")}
         onClick={toggle}
       >
-        <span className="filter-pill-label">{value || label}</span>
+        <span className="filter-pill-label">{valueLabel || label}</span>
         <ChevronDown size={13} />
       </button>
       {isOpen && pos && createPortal(
@@ -226,6 +250,16 @@ function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey,
             >
               All {label}
             </button>
+            {!search.trim() && extraOptions.map(opt => (
+              <button
+                key={opt.value}
+                type="button"
+                className={"filter-dropdown-option filter-dropdown-option-extra" + (opt.value === value ? " selected" : "")}
+                onClick={() => { onSelect(opt.value); setOpenKey(null); }}
+              >
+                {opt.label}
+              </button>
+            ))}
             {filtered.map(opt => (
               <button
                 key={opt}
@@ -512,7 +546,7 @@ export default function FuelInvoiceGrid() {
     return allRows.filter(row => {
       if (!row.id) return true;
       for (const key of SELECT_FIELD_KEYS) {
-        if (fieldFilters[key] && (row[key] || "") !== fieldFilters[key]) return false;
+        if (!matchesFieldFilter(row, key, fieldFilters[key])) return false;
       }
       if (dateFrom && (row.entry_date || "") < dateFrom) return false;
       if (dateTo && (row.entry_date || "") > dateTo) return false;
@@ -842,7 +876,7 @@ export default function FuelInvoiceGrid() {
     setAllRows(cur => cur.map(r => (r.id && byId.has(r.id) ? { ...r, ...byId.get(r.id) } : r)));
   }
 
-  // New rows: only the complete ones (data source + invoice number + date) are sent,
+  // New rows: only the complete ones (data source + invoice number + date + status) are sent,
   // in one request. The database skips any that already exist. Incomplete rows stay
   // in the grid, marked, and are saved the moment they are completed.
   async function saveNewRows(rows) {
@@ -951,7 +985,7 @@ export default function FuelInvoiceGrid() {
   }
 
   // Adds blank rows in the grid only. Nothing is saved until a row has its data
-  // source, invoice number and date.
+  // source, invoice number, date and status.
   function addRows(n) {
     const count = Math.max(1, Math.min(500, Math.round(n) || 1));
     undoStackRef.current.push(allRowsRef.current);
@@ -980,7 +1014,7 @@ export default function FuelInvoiceGrid() {
       if (op.type !== "DELETE") continue;
       savedToDelete += current.slice(op.fromRowIndex, op.toRowIndex).filter(r => r.id).length;
     }
-    // A saved invoice must keep its data source, invoice number and date: the
+    // A saved invoice must keep its data source, invoice number, date and status: the
     // database would refuse the save anyway, so say so and leave the row as it was.
     // (To remove an invoice, delete the row.)
     let invalidSaved = 0;
@@ -1086,7 +1120,7 @@ export default function FuelInvoiceGrid() {
       user_name: () => textColumn,
       entry_date: () => dsgDateColumn,
       card_type: () => makeSelectDsgColumn("card_type", () => distinctValues(records, "card_type")),
-      status: () => makeSelectDsgColumn("status", () => distinctValues(records, "status")),
+      status: () => makeSelectDsgColumn("status", () => STATUS_OPTIONS, normalizeStatus), // only the 3 allowed values (067)
       use_type: () => makeSelectDsgColumn("use_type", () => distinctValues(records, "use_type")),
       branch: () => makeSelectDsgColumn("branch", () => distinctValues(records, "branch")),
       nid: () => NID_TEXT_COLUMN,
@@ -1124,9 +1158,39 @@ export default function FuelInvoiceGrid() {
   }, [records, canEdit, columnWidths]);
   columnsRef.current = columns;
 
+  // Right-click -> Set status: every row of the selected range (whole rows, or
+  // any cells of them) gets that status, then saves the usual way: saved rows
+  // are updated, new rows that are now complete are added.
+  function selectedRowRange() {
+    const sel = selectionRef.current;
+    const live = gridWrapRef.current?.querySelector(".dsg-selection-rect, .dsg-active-cell");
+    if (!sel || !live) return null;
+    const from = Math.max(0, sel.min.row);
+    const to = Math.min(displayRowsRef.current.length, sel.max.row + 1);
+    return to > from ? { from, to } : null;
+  }
+  function setStatusForSelection(status) {
+    const range = selectedRowRange();
+    if (!range) return;
+    const current = displayRowsRef.current;
+    const slice = withStatus(current.slice(range.from, range.to), status);
+    if (slice.every((r, i) => r === current[range.from + i])) return; // already that status
+    const newValue = [...current.slice(0, range.from), ...slice, ...current.slice(range.to)];
+    guardedHandleChange(newValue, [{ type: "UPDATE", fromRowIndex: range.from, toRowIndex: range.to }]);
+  }
+  setStatusRef.current = canEdit ? {
+    count: () => {
+      const range = selectedRowRange();
+      return range ? displayRowsRef.current.slice(range.from, range.to).filter(r => r.id || !isBlankRow(r)).length : 0;
+    },
+    apply: setStatusForSelection,
+  } : null;
+
   // Rows that are not saved yet: partly filled (missing a required field) or
   // completely blank.
   const partialCount = allRows.filter(r => !r.id && !r.__saving && !isBlankRow(r) && missingRequiredFields(r).length > 0).length;
+  // Saved invoices with no status (from before 067): the "No status" filter finds them.
+  const noStatusCount = allRows.filter(r => r.id && !hasValidStatus(r)).length;
   const blankCount = allRows.filter(r => !r.id && isBlankRow(r)).length;
 
   return (
@@ -1147,6 +1211,7 @@ export default function FuelInvoiceGrid() {
               label={f.label}
               value={fieldFilters[f.key] || ""}
               options={distinctValues(allRows, f.key)}
+              extraOptions={f.key === "status" ? [{ value: NO_STATUS_FILTER, label: t("fuelInvoice.noStatusFilter", { n: noStatusCount }) }] : undefined}
               openKey={openFilter}
               setOpenKey={setOpenFilter}
               onSelect={opt => setFieldFilters(prev => ({ ...prev, [f.key]: opt }))}

@@ -175,16 +175,55 @@ export const ROW_COLOR_OPTIONS = [
 
 // ---- Invoices: required fields, the unique key and database-computed columns ----
 
-// A row is only saved to the database once it has all three (migration 054
-// enforces the same with CHECK constraints).
-export const REQUIRED_FIELD_KEYS = ["data_source", "invoice_number", "entry_date"];
+// A row is only saved to the database once it has all four (migration 054
+// enforces the first three with CHECK constraints, 067 the status).
+export const REQUIRED_FIELD_KEYS = ["data_source", "invoice_number", "entry_date", "status"];
+
+// The only statuses an invoice can have (067: required, no default).
+export const STATUS_OPTIONS = FIXED_OPTIONS.status;
+
+// A pasted or typed status in its exact stored spelling: case and extra spaces
+// do not matter ("added ", "BEING  PROCESSED"). Anything else comes back as it
+// was, so the row shows as incomplete instead of being saved with a wrong value.
+export function normalizeStatus(value) {
+  const v = String(value ?? "").trim();
+  if (!v) return null;
+  const folded = v.replace(/\s+/g, " ").toLowerCase();
+  return STATUS_OPTIONS.find(s => s.toLowerCase() === folded) ?? v;
+}
+
+// Status filter value meaning "no status, or not one of the three".
+export const NO_STATUS_FILTER = "__no_status__";
+
+export function hasValidStatus(row) {
+  return STATUS_OPTIONS.includes(row?.status);
+}
+
+// Does a row pass a select filter? NO_STATUS_FILTER on the status column
+// matches rows without a valid status.
+export function matchesFieldFilter(row, key, value) {
+  if (!value) return true;
+  if (key === "status" && value === NO_STATUS_FILTER) return !hasValidStatus(row);
+  return (row?.[key] || "") === value;
+}
+
+// Right-click -> Set status: the same rows with the status set. A row that
+// already has that status, or a blank row nobody has typed in yet, comes back
+// as the same object, so nothing is saved for it.
+export function withStatus(rows, status) {
+  if (!STATUS_OPTIONS.includes(status)) throw new Error(`Unknown status: ${status}`);
+  return rows.map(r => (!r || r.status === status || (!r.id && isBlankRow(r)) ? r : { ...r, status }));
+}
 
 // Columns the DATABASE computes. They come back from select("*") but must never
 // be sent on insert/update (Postgres rejects a value for a generated column).
 export const GENERATED_COLUMNS = ["invoice_month"];
 
+// Required fields that are empty. A status that is not one of the three counts
+// as missing too (the database would refuse it).
 export function missingRequiredFields(row) {
   return REQUIRED_FIELD_KEYS.filter(k => {
+    if (k === "status") return !hasValidStatus(row);
     const v = row?.[k];
     return v === null || v === undefined || String(v).trim() === "";
   });
