@@ -12,6 +12,7 @@ import Layout from "./components/Layout";
 import DetailModal from "./components/DetailModal";
 import NotificationCenter from "./components/NotificationCenter";
 import Login from "./pages/Login";
+import { petroWalletRoutes } from "./pages/petroWallet/routes";
 
 // Lazy-loaded so each page ships as its own small chunk instead of one huge
 // bundle — keeps individual deployed files well under GitHub's per-request
@@ -102,7 +103,7 @@ export default function App() {
                 <Route path="/fuel-invoice/invoices" element={<FuelInvoices />} />
                 <Route path="/fuel-invoice/usage-report" element={<FuelUsageReport />} />
                 <Route path="/fuel-invoice/wallet" element={<WalletOverview />} />
-                <Route path="/fuel-invoice/petroapp-wallet" element={<PetroAppWallet />} />
+                <Route path="/fuel-invoice/petroapp-wallet" element={<PetroAppWallet />}>{petroWalletRoutes()}</Route>
                 {/* old addresses keep working */}
                 <Route path="/fuel-invoice/entries" element={<Navigate to="/fuel-invoice/invoices" replace />} />
                 <Route path="/fuel-invoice/database" element={<Navigate to="/fuel-invoice/invoices" replace />} />

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useLang } from "../contexts/LanguageContext";
 import { useToast } from "../contexts/ToastContext";
 import {
   addEntry, fmtMoney, importRecharges, loadRequestNumbers, parseAmount, parseRechargeRows, petroWalletErrorMessage, planImport,
-  loadBranchMapping, readWorkbookRows, riyadhToday, saveCheck, setBranchProject, setThreshold, sortMapping,
+  readWorkbookRows, riyadhToday, saveCheck, setThreshold,
 } from "../lib/petroWallet";
 import { WalletModal } from "./WalletDialogs";
 
@@ -254,94 +254,6 @@ export function PetroThresholdDialog({ summary, onClose, onDone }) {
           <input type="number" min={1} max={60} step={1} value={days} onChange={e => setDays(e.target.value)} required autoFocus /></label>
         {error && <div className="wlt-error" role="alert">{error}</div>}
         <Foot onClose={onClose} saving={saving} label={t("petroWallet.dialog.save")} />
-      </form>
-    </WalletModal>
-  );
-}
-
-// Branch -> project.  Every Branch value on the PetroApp invoices (unmapped first) with
-// its project; saves only the rows that changed.  An empty project unmaps.  Admin only.
-export function PetroBranchMapDialog({ onClose, onDone }) {
-  const { t } = useLang();
-  const { showToast } = useToast();
-  const [rows, setRows] = useState(null);
-  const [edits, setEdits] = useState({}); // branch_key -> project typed
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let stale = false;
-    loadBranchMapping().then(({ data, error: err }) => {
-      if (stale) return;
-      if (err) setError(petroWalletErrorMessage(t, err));
-      setRows(sortMapping(data));
-    });
-    return () => { stale = true; };
-  }, [t]);
-
-  const projects = useMemo(() => [...new Set((rows || []).map(r => r.project).filter(Boolean))].sort(), [rows]);
-  const valueOf = (r) => (r.branch_key in edits ? edits[r.branch_key] : r.project || "");
-  const changed = (rows || []).filter(r => r.branch_key in edits && edits[r.branch_key].trim().replace(/\s+/g, " ") !== (r.project || ""));
-  const unmapped = (rows || []).filter(r => !valueOf(r).trim()).length;
-
-  async function submit(e) {
-    e.preventDefault();
-    setSaving(true); setError("");
-    let saved = 0;
-    for (const r of changed) {
-      const { error: err } = await setBranchProject(r.branch, edits[r.branch_key]);
-      if (err) {
-        setSaving(false);
-        setError(`${r.branch || t("petroWallet.ov.attention.unmappedEmpty")}: ${petroWalletErrorMessage(t, err)}`);
-        return;
-      }
-      saved++;
-    }
-    setSaving(false);
-    showToast(t("petroWallet.ov.map.saved", { n: saved }));
-    onDone();
-  }
-
-  return (
-    <WalletModal title={t("petroWallet.ov.map.title")} onClose={onClose} wide>
-      <form className="wlt-modal-body" onSubmit={submit}>
-        <p className="wlt-help">{t("petroWallet.ov.map.help")}</p>
-        {!rows ? <div className="wlt-empty">{t("petroWallet.loading")}</div> : !rows.length ? <div className="wlt-empty">{t("petroWallet.ov.map.empty")}</div> : (
-          <>
-            <p className="pw-map-count">{unmapped ? t("petroWallet.ov.map.unmappedCount", { n: unmapped }) : t("petroWallet.ov.map.allMapped")}</p>
-            <div className="pw-table-wrap pw-map-wrap">
-              <table className="pw-table pw-map">
-                <thead><tr>
-                  <th>{t("petroWallet.ov.map.branch")}</th>
-                  <th className="num-cell">{t("petroWallet.ov.map.invoices")}</th>
-                  <th className="num-cell">{t("petroWallet.ov.map.sar")}</th>
-                  <th>{t("petroWallet.ov.map.project")}</th>
-                </tr></thead>
-                <tbody>
-                  {rows.map(r => {
-                    const v = valueOf(r);
-                    return (
-                      <tr key={r.branch_key} className={v.trim() ? "" : "pw-map-unmapped"}>
-                        <td><span className="pw-code" dir="ltr">{r.branch || t("petroWallet.ov.attention.unmappedEmpty")}</span></td>
-                        <td className="num-cell">{Number(r.invoices).toLocaleString("en-US")}</td>
-                        <td className="num-cell">{fmtMoney(r.sar)}</td>
-                        <td>
-                          <input type="text" list="pw-map-projects" maxLength={40} value={v} dir="ltr"
-                            placeholder={t("petroWallet.ov.map.placeholder")} aria-label={t("petroWallet.ov.map.projectFor", { branch: r.branch || "—" })}
-                            onChange={e => setEdits(x => ({ ...x, [r.branch_key]: e.target.value }))} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <datalist id="pw-map-projects">{projects.map(p => <option key={p} value={p} />)}</datalist>
-            </div>
-          </>
-        )}
-        {error && <div className="wlt-error" role="alert">{error}</div>}
-        <Foot onClose={onClose} saving={saving} disabled={!changed.length}
-          label={changed.length ? t("petroWallet.ov.map.save", { n: changed.length }) : t("petroWallet.dialog.save")} />
       </form>
     </WalletModal>
   );
