@@ -57,7 +57,9 @@ export default function Layout() {
   // is for the admin and the fleet manager only.
   const visibleFuelInvoiceLinks = isViewer ? FUEL_INVOICE_LINKS.filter(l => l.key === "fuel-invoice-wallet")
     : FUEL_INVOICE_LINKS.filter(l => !l.adminOrFleet || isAdmin || isFleetManager);
-  const isOnFuelInvoicePage = FUEL_INVOICE_LINKS.some(l => location.pathname === l.to);
+  // the PetroApp wallet has detail pages below its own path
+  const onPage = (to) => location.pathname === to || location.pathname.startsWith(`${to}/`);
+  const isOnFuelInvoicePage = FUEL_INVOICE_LINKS.some(l => onPage(l.to));
   const [fiOpen, setFiOpen] = useState(isOnFuelInvoicePage);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -133,7 +135,7 @@ export default function Layout() {
     ...PROJECT_PERFORMANCE_LINKS.map(l => ({ ...l, section: t("layout.navProjectPerformance") })),
     ...FUEL_INVOICE_LINKS.map(l => ({ ...l, section: "Fuel & Invoice Management" })),
   ];
-  const currentLink = allLinks.find(l => l.to === location.pathname);
+  const currentLink = allLinks.find(l => l.to === location.pathname) || allLinks.find(l => l.key === "fuel-invoice-petroapp-wallet" && onPage(l.to));
 
   // Quick-access pills in the hero bar (the full list lives in the side rail).
   const byKey = Object.fromEntries(allLinks.map(l => [l.key, l]));

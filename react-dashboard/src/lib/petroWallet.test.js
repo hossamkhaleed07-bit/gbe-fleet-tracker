@@ -10,7 +10,7 @@ import { PETRO_WALLET_I18N } from "./i18nPetroWallet";
 import {
   ENTRY_TYPES, ERROR_CODES, HEADER_ALIASES, ROW_KINDS, filterStatement, findColumns, lowBalanceNote, parseAmount, parseDate,
   parseRechargeRows, petroWalletErrorMessage, planImport, statementTotals,
-  balanceSeries, clampRange, comparePeriods, fmtDate, fmtWhole, monthParts, outstandingView, periodOf, periodSummary, sortMapping, sortPeople, walletPeriods,
+  balanceSeries, clampRange, comparePeriods, fmtDate, fmtWhole, monthParts, outstandingView, periodOf, periodSummary, sortPeople, walletPeriods,
 } from "./petroWallet";
 
 const t = (key, vars) => translate("en", key, vars);
@@ -265,7 +265,7 @@ describe("period summary", () => {
   });
 });
 
-describe("outstanding advances and branch mapping", () => {
+describe("outstanding advances", () => {
   // as petroapp_cost_split sends them: month x use type rows plus the subtotals (null = every)
   const rows = [
     { month: "2026-10", use_type: null, count: 1, sar: "70", waiting: 0, people: 1, oldest_days: 61 },
@@ -291,13 +291,5 @@ describe("outstanding advances and branch mapping", () => {
     expect(v.total).toMatchObject({ count: 2, sar: 80, people: 1 });
     expect(outstandingView([], "SUP Use")).toEqual({ months: [], total: null, useTypes: [] });
     expect(monthParts("2026-09")).toEqual({ y: 2026, m: 9 });
-  });
-
-  it("branch mapping: unmapped first, then the most invoices", () => {
-    const m = [
-      { branch: "FDP", project: "FDP", invoices: 900 }, { branch: "GBE-CRD-4", project: null, invoices: 3 },
-      { branch: "", project: null, invoices: 12 }, { branch: "LMS", project: "LMS", invoices: 50 },
-    ];
-    expect(sortMapping(m).map(r => r.branch)).toEqual(["", "GBE-CRD-4", "FDP", "LMS"]);
   });
 });

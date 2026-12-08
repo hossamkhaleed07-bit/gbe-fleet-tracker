@@ -305,10 +305,6 @@ export function lowBalanceNote(summary) {
 // The cost split per project / person, the settlements and the outstanding advances.
 export const loadCostSplit = (from, to) => sb.rpc("petroapp_cost_split", { p_from: from, p_to: to, p_provider: PROVIDER });
 
-// Branch -> project: every Branch value seen on the invoices and every mapped one.
-export const loadBranchMapping = () => sb.rpc("petroapp_branch_mapping", { p_provider: PROVIDER });
-// An empty project removes the mapping.  Admin only.
-export const setBranchProject = (branch, project) => sb.rpc("petroapp_set_branch_project", { p_branch: branch ?? "", p_project: project ?? "" });
 // The advances not settled yet, one row per invoice; useType null = every use type.
 export const loadOutstandingInvoices = (useType = null) =>
   sb.rpc("petroapp_outstanding_invoices", { p_use_type: useType, p_provider: PROVIDER });
@@ -329,10 +325,6 @@ export function outstandingView(rows, useType = null) {
 // "2026-09" -> { y: 2026, m: 9 }
 export const monthParts = (ym) => ({ y: Number(ym.slice(0, 4)), m: Number(ym.slice(5, 7)) });
 
-// Unmapped values first, then the most invoices; the Branch as the user typed it.
-export function sortMapping(rows) {
-  return (rows || []).slice().sort((a, b) => ((a.project ? 1 : 0) - (b.project ? 1 : 0)) || (Number(b.invoices) - Number(a.invoices)) || String(a.branch).localeCompare(String(b.branch)));
-}
 
 const isoOf = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
 const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -429,12 +421,14 @@ export async function downloadXlsx(fileName, sheetName, columns, rows) {
 // ---------------------------------------------------------------------------
 const money = (n) => Math.round(n * 100) / 100;
 
+// Sums are kept in thousandths (whole numbers): long decimal sums drift, and some costs have 3 decimals.
+const cents = (v) => Math.round(Number(v || 0) * 1000);
 export function periodSummary(statement, from, to, loadedTo) {
   const rows = (statement || []).slice().sort((a, b) => (a.row_date < b.row_date ? -1 : a.row_date > b.row_date ? 1 : 0));
   let opening = 0; let recharged = 0; let adjustments = 0; let spent = 0; let invoices = 0;
   for (const r of rows) {
-    const inn = Number(r.money_in || 0); const out = Number(r.money_out || 0);
-    if (r.row_date < from) { opening = Number(r.running_balance); continue; }
+    const inn = cents(r.money_in); const out = cents(r.money_out);
+    if (r.row_date < from) { opening = cents(r.running_balance); continue; }
     if (r.row_date > to) break;
     if (r.row_kind === "opening_balance") opening += inn - out; // the wallet starts inside the range
     else if (r.row_kind === "recharge") recharged += inn;
@@ -444,8 +438,8 @@ export function periodSummary(statement, from, to, loadedTo) {
   const end = loadedTo && loadedTo < to ? loadedTo : to;
   const days = end >= from ? Math.round((new Date(`${end}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / 86400000) + 1 : 0;
   return {
-    from, to, opening: money(opening), recharged: money(recharged), adjustments: money(adjustments), spent: money(spent), invoices,
-    closing: money(opening + recharged + adjustments - spent), days, avg: days ? money(spent / days) : null, partial: !!loadedTo && loadedTo < to,
+    from, to, opening: opening / 1000, recharged: recharged / 1000, adjustments: adjustments / 1000, spent: spent / 1000, invoices,
+    closing: (opening + recharged + adjustments - spent) / 1000, days, avg: days ? money(spent / 1000 / days) : null, partial: !!loadedTo && loadedTo < to,
   };
 }
 

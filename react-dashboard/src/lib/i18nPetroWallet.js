@@ -1,6 +1,7 @@
 // PetroApp Wallet texts, merged into translations.ar.petroWallet / translations.en.petroWallet
 // by i18n.js.  Both languages must have exactly the same keys (src/lib/petroWallet.test.js).
 import { PETRO_WALLET_OV_I18N } from "./i18nPetroWalletOverview";
+import { PETRO_WALLET_PG_I18N } from "./i18nPetroWalletPages";
 
 export const PETRO_WALLET_I18N = {
   ar: {
@@ -381,3 +382,5 @@ export const PETRO_WALLET_I18N = {
 
 PETRO_WALLET_I18N.ar.ov = PETRO_WALLET_OV_I18N.ar;
 PETRO_WALLET_I18N.en.ov = PETRO_WALLET_OV_I18N.en;
+PETRO_WALLET_I18N.ar.pg = PETRO_WALLET_PG_I18N.ar;
+PETRO_WALLET_I18N.en.pg = PETRO_WALLET_PG_I18N.en;
