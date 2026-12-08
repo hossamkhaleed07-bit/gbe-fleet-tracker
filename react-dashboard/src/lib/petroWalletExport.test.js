@@ -2,7 +2,7 @@
 // like the real wallet, and every total in the workbook equals the page's.
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { accountingView, advancesAging, advancesOpenOn, companyCostView, prepareInvoices, walletLedger } from "./petroWalletData";
+import { accountingView, advancesAging, advancesOpenOn, companyCostView, groupDetail, groupLedger, groupTotals, prepareInvoices, walletLedger, weekStart } from "./petroWalletData";
 import { buildWalletWorkbook, exportFileName, nidText, walletExportModel } from "./petroWalletExport";
 
 // Fake invoices (made-up NIDs), like fuel_invoice_records.
@@ -128,8 +128,8 @@ describe("the workbook", () => {
   };
   const val = (v) => (v && typeof v === "object" && "result" in v ? v.result : v);
 
-  it("ten English sheets, the file name, a title block and frozen header", () => {
-    expect(wb.worksheets.map(w => w.name)).toEqual(["Summary", "Ledger", "Daily Statement", "Recharges", "Cost by Project", "Cost by Card", "Advances Aging", "Settlements", "Invoices", "Reconciliation"]);
+  it("eleven English sheets, the file name, a title block and frozen header", () => {
+    expect(wb.worksheets.map(w => w.name)).toEqual(["Summary", "Ledger", "Ledger Summary", "Daily Statement", "Recharges", "Cost by Project", "Cost by Card", "Advances Aging", "Settlements", "Invoices", "Reconciliation"]);
     expect(exportFileName(range.from, range.to)).toBe("GBE_PetroApp_Wallet_2026-12-01_to_2026-12-15.xlsx");
     for (const ws of wb.worksheets) {
       expect(ws.getCell("A1").value).toBe("GBE Logistics");
@@ -184,5 +184,58 @@ describe("the workbook", () => {
     expect(opening.numFmt).toBe("#,##0.00;[Red]-#,##0.00");
     expect(opening.value).toBe(1052.2);
     expect(again.getWorksheet("Ledger").autoFilter).toBeTruthy();
+  });
+});
+
+describe("ledger grouped by day, week, month", () => {
+  const dec = accountingView({ all: ALL, statement: STATEMENT, from: "2026-11-01", to: "2026-12-15", loadedTo: "2026-12-05" });
+  const l = walletLedger({ all: ALL, statement: STATEMENT, from: "2026-11-01", to: "2026-12-15", opening: dec.wallet.opening, advancesStart: dec.advances.start });
+  it.each(["day", "week", "month"])("%s: the groups add up to the ledger and end at its balances", (by) => {
+    const g = groupLedger(l, by);
+    const t = groupTotals(g);
+    expect(t.recharges).toBe(l.debit - 20); // the -20 adjustment is a credit
+    expect((t.company * 1000 + t.issued * 1000 + t.unclassified * 1000) / 1000).toBe(dec.spent.total);
+    expect(t).toMatchObject({ settled: l.settled, settledBefore: l.settledBefore, company: dec.spent.company, issued: dec.spent.issued });
+    expect(g.at(-1)).toMatchObject({ balance: l.closing, advBalance: l.advancesEnd });
+  });
+  it("one row per day with movement; weeks start on Sunday; months", () => {
+    expect(groupLedger(l, "day").map(g => g.key)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-10", "2026-11-12", "2026-11-20", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-05"]);
+    expect(weekStart("2026-11-04")).toBe("2026-11-01");
+    expect(groupLedger(l, "week")[0]).toMatchObject({ key: "2026-11-01", from: "2026-11-02", to: "2026-11-07" });
+    expect(groupLedger(l, "month").map(g => [g.key, g.company, g.issued])).toEqual([["2026-11", 162.55, 265.25], ["2026-12", 44.4, 25]]);
+  });
+  it("a day opens into recharges, company cost by project and card, advances per person, settlements per code", () => {
+    const d = groupDetail(groupLedger(l, "day").find(g => g.key === "2026-12-02"));
+    expect(d.people).toMatchObject([{ card: "GBE-CRD-23", cardOnly: true, total: 25, count: 1 }]);
+    expect(d.settlements).toEqual([{ key: "settled|GBE-FD-0001", code: "GBE-FD-0001", before: false, count: 1, people: 1, total: 40 }]);
+    const n7 = groupDetail(groupLedger(l, "day").find(g => g.key === "2026-11-07"));
+    expect(n7.company).toMatchObject({ total: 32.35, cards: [{ card: "GBE-CRD-9", sup: 20, total: 20 }], other: [{ branch: "Management", total: 12.35 }] });
+    expect(groupDetail(groupLedger(l, "day").find(g => g.key === "2026-12-05")).settlements[0]).toMatchObject({ before: true, total: 35 });
+  });
+});
+
+describe("Ledger Summary sheet", () => {
+  const range = { from: "2026-11-01", to: "2026-12-15" };
+  const model = walletExportModel({ all: ALL, statement: STATEMENT, entries: ENTRIES, checks: [], summary: SUMMARY, range });
+  const wb = buildWalletWorkbook(ExcelJS, model, { by: "x", at: "now" });
+  const ws = wb.getWorksheet("Ledger Summary");
+  let total = null; const days = [];
+  ws.eachRow((row, n) => { if (row.getCell(1).value === "Total") total = row; else if (n > 7 && row.getCell(1).value instanceof Date) days.push(row); });
+  const val = (v) => (v && typeof v === "object" && "result" in v ? v.result : v);
+  it("one row per day; totals are SUMs equal to the page's day grouping", () => {
+    const page = groupTotals(groupLedger(model.ledger, "day"));
+    expect(days).toHaveLength(groupLedger(model.ledger, "day").length);
+    expect(total.getCell(3).value).toMatchObject({ formula: expect.stringMatching(/^SUM\(C8:C\d+\)$/), result: page.recharges });
+    expect(val(total.getCell(4).value)).toBe(page.company);
+    expect(val(total.getCell(5).value)).toBe(page.issued);
+    expect(val(total.getCell(7).value)).toBe(page.settled);
+    expect(val(total.getCell(8).value)).toBe(page.settledBefore);
+    expect(val(total.getCell(9).value)).toBe(model.acc.wallet.closing);
+    expect(val(total.getCell(10).value)).toBe(model.acc.advances.end);
+  });
+  it("balances are running formulas from the opening row", () => {
+    expect(ws.getCell("I7").value).toBe(model.acc.wallet.opening);
+    expect(ws.getCell("I8").value.formula).toBe("I7+C8-D8-E8-F8");
+    expect(ws.getCell("J8").value.formula).toBe("J7+E8-G8-H8");
   });
 });

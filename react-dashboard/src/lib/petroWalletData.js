@@ -466,3 +466,64 @@ export function advancesAging(all, asOf) {
   for (const [k] of AGING) total[k] = sumOf(people, (p) => p[k]);
   return { people, total, asOf };
 }
+
+// ---------------------------------------------------------------------------
+// Ledger grouped by day, week (Sunday to Saturday) or month: one row per group with
+// what came in and went out and the balances at its end.  The groups add up to the
+// ledger's own totals.
+// ---------------------------------------------------------------------------
+export const LEDGER_GROUPINGS = ["day", "week", "month"];
+export const weekStart = (d) => addDays(d, -new Date(`${d}T00:00:00Z`).getUTCDay());
+export function groupLedger(ledger, by = "day") {
+  const keyOf = (d) => (by === "month" ? d.slice(0, 7) : by === "week" ? weekStart(d) : d);
+  const groups = new Map();
+  for (const r of ledger.rows) {
+    if (r.type === "opening") continue;
+    const k = keyOf(r.date);
+    if (!groups.has(k)) groups.set(k, { key: k, from: r.date, to: r.date, rows: [] });
+    const g = groups.get(k);
+    g.rows.push(r);
+    if (r.date < g.from) g.from = r.date;
+    if (r.date > g.to) g.to = r.date;
+  }
+  const of = (rows, ...types) => rows.filter(r => types.includes(r.type));
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key)).map(g => {
+    const last = g.rows[g.rows.length - 1];
+    return {
+      ...g,
+      recharges: sumOf(of(g.rows, "recharge", "adjustment"), (r) => (r.debit || 0) - (r.credit || 0)),
+      company: sumOf(of(g.rows, "company"), (r) => r.credit),
+      issued: sumOf(of(g.rows, "advance"), (r) => r.credit),
+      unclassified: sumOf(of(g.rows, "unclassified"), (r) => r.credit),
+      settled: sumOf(of(g.rows, "settled"), (r) => r.credit),
+      settledBefore: sumOf(of(g.rows, "settledBefore"), (r) => r.credit),
+      invoices: of(g.rows, "company", "advance", "unclassified").length,
+      balance: last.balance, advBalance: last.advances,
+    };
+  });
+}
+// Totals of the groups (equal to the ledger's).
+export function groupTotals(groups) {
+  const t = {};
+  for (const k of ["recharges", "company", "issued", "unclassified", "settled", "settledBefore"]) t[k] = sumOf(groups, (g) => g[k]);
+  t.invoices = groups.reduce((n, g) => n + g.invoices, 0);
+  return t;
+}
+
+// What one group is made of: recharges, company cost by project/other and by card,
+// new advances per person, settlements per deduction code.
+export function groupDetail(g) {
+  const inv = (...types) => g.rows.filter(r => types.includes(r.type)).map(r => r.inv);
+  const recharges = g.rows.filter(r => r.type === "recharge" || r.type === "adjustment")
+    .map(r => ({ key: r.key, date: r.date, type: r.type, ref: r.ref, amount: money((r.debit || 0) - (r.credit || 0)) }));
+  const company = companyCostView(inv("company"), 0);
+  const people = [...groupBy(inv("advance"), i => i.personKey)].map(([key, l]) => ({
+    key, name: l.find(i => i.nid && i.name)?.name || null, nidLast4: l[0].nidLast4, nid: l[0].nid, cardOnly: !l[0].nid, card: l[0].card,
+    count: l.length, total: sumOf(l),
+  })).sort((a, b) => b.total - a.total);
+  const settlements = [...groupBy(g.rows.filter(isSettlement), r => `${r.type}|${r.inv.code || ""}`)].map(([k, l]) => ({
+    key: k, code: l[0].inv.code || "", before: l[0].type === "settledBefore", count: l.length,
+    people: new Set(l.map(r => r.inv.personKey)).size, total: sumOf(l, (r) => r.credit),
+  })).sort((a, b) => Number(a.before) - Number(b.before) || b.total - a.total);
+  return { recharges, company, people, settlements, unclassified: inv("unclassified") };
+}

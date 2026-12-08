@@ -4,7 +4,7 @@
 //                            #,##0.00 with negatives in red, totals as SUM formulas
 //   downloadWalletWorkbook() -> builds it in the browser and saves it
 import {
-  AGING, accountingView, advancesAging, companyCostView, costView, dailyStatement, rechargesView, settlementsView, sumOf, walletLedger,
+  AGING, accountingView, groupLedger, groupTotals, advancesAging, companyCostView, costView, dailyStatement, rechargesView, settlementsView, sumOf, walletLedger,
 } from "./petroWalletData";
 
 export const exportFileName = (from, to) => `GBE_PetroApp_Wallet_${from}_to_${to}.xlsx`;
@@ -44,7 +44,8 @@ export function walletExportModel({ all, statement, entries, checks, summary, ra
   const settlements = { tracked: settlementsView(acc.tracked, from, to), before: settlementsView(acc.before, from, to) };
   const invoices = acc.list.slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.invoiceNumber).localeCompare(String(b.invoiceNumber)));
   const periodChecks = (checks || []).filter(c => c.checked_on >= from && c.checked_on <= to);
-  return { range, acc, ledger, days, recharges, cost, company, aging, settlements, invoices, checks: periodChecks, asOf: lastDay };
+  const ledgerDays = groupLedger(ledger, "day");
+  return { range, acc, ledger, ledgerDays, ledgerTotals: groupTotals(ledgerDays), days, recharges, cost, company, aging, settlements, invoices, checks: periodChecks, asOf: lastDay };
 }
 
 // ---------------------------------------------------------------------------
@@ -187,6 +188,38 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     s.add({ type: "Settled Before Tracking", credit: { formula: `SUMIFS(${rng(C)},${rng(T)},"Settled Before Tracking")`, result: ledger.settledBefore } }, { bold: true });
     s.row += 1;
     s.add({ type: "Debit and Credit are the wallet's; on Advance Settled and Settled Before Tracking rows Credit is Advances Receivable (the wallet does not move)." });
+  }
+
+  // 2b Ledger summary: one row per day, balances as running formulas ----------
+  {
+    const s = newSheet(wb, "Ledger Summary", "Ledger Summary — by day", meta, [
+      { header: "Date", key: "date", type: "date" }, { header: "Invoices", key: "invoices", type: "int", width: 10 },
+      { header: "Recharges", key: "recharges", type: "money" }, { header: "Company Cost", key: "company", type: "money" },
+      { header: "Advances Issued", key: "issued", type: "money", width: 16 }, { header: "Unclassified", key: "unclassified", type: "money" },
+      { header: "Advances Settled", key: "settled", type: "money", width: 16 }, { header: "Settled Before Tracking", key: "settledBefore", type: "money", width: 18 },
+      { header: "Wallet Balance", key: "balance", type: "money", width: 16 }, { header: "Advances Balance", key: "advBalance", type: "money", width: 17 },
+    ]);
+    const L = (k) => s.col(k);
+    const rOpen = s.add({ date: model.range.from, balance: acc.wallet.opening, advBalance: acc.advances.start }, { bold: true });
+    s.ws.getCell(rOpen, 2).value = "Opening";
+    const first = s.row + 1;
+    for (const g of model.ledgerDays) {
+      const r = s.row + 1; const p = r - 1;
+      s.add({ date: g.key, invoices: g.invoices, recharges: g.recharges, company: g.company, issued: g.issued, unclassified: g.unclassified, settled: g.settled, settledBefore: g.settledBefore,
+        balance: { formula: `${L("balance")}${p}+${L("recharges")}${r}-${L("company")}${r}-${L("issued")}${r}-${L("unclassified")}${r}`, result: g.balance },
+        advBalance: { formula: `${L("advBalance")}${p}+${L("issued")}${r}-${L("settled")}${r}-${L("settledBefore")}${r}`, result: g.advBalance } });
+    }
+    const last = s.row;
+    s.filter(last);
+    const t = model.ledgerTotals;
+    s.add({ invoices: sum(s, "invoices", first, last, t.invoices), recharges: sum(s, "recharges", first, last, t.recharges), company: sum(s, "company", first, last, t.company),
+      issued: sum(s, "issued", first, last, t.issued), unclassified: sum(s, "unclassified", first, last, t.unclassified), settled: sum(s, "settled", first, last, t.settled),
+      settledBefore: sum(s, "settledBefore", first, last, t.settledBefore),
+      balance: { formula: `${L("balance")}${last}`, result: ledger.closing }, advBalance: { formula: `${L("advBalance")}${last}`, result: ledger.advancesEnd } }, { bold: true, fill: TOTAL_FILL });
+    s.ws.getCell(s.row, 1).value = "Total";
+    s.row += 1;
+    s.add({ date: "" });
+    s.ws.getCell(s.row, 1).value = "Per-invoice detail is on the Ledger sheet. Settled advances lower the Advances Balance only; the wallet does not move.";
   }
 
   // 3 Daily statement -----------------------------------------------------
