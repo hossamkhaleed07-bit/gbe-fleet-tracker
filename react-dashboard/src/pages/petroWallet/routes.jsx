@@ -22,6 +22,7 @@ const Settlements = lazy(settlements);
 const Code = named(settlements, "PetroWalletCode");
 const Checks = named(settlements, "PetroWalletChecks");
 const Accounting = lazy(() => import("./Accounting"));
+const Services = lazy(() => import("./Services"));
 
 // Called inside <Route path="/fuel-invoice/petroapp-wallet" element={<PetroAppWallet />}>.
 export function petroWalletRoutes() {
@@ -41,6 +42,7 @@ export function petroWalletRoutes() {
       <Route path="settlements/:code" element={<Code />} />
       <Route path="checks" element={<Checks />} />
       <Route path="accounting" element={<Accounting />} />
+      <Route path="services" element={<Services />} />
     </>
   );
 }

@@ -11,7 +11,7 @@ import { sumOf } from "../../lib/petroWalletData";
 
 export const useWallet = () => useOutletContext();
 
-// The full workbook of the selected period (English, 10 sheets): { run, busy, ready }.
+// The full workbook of the selected period (English, 12 sheets): { run, busy, ready }.
 const riyadhNow = () => `${new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16).replace("T", " ")} (Riyadh)`;
 export function useWorkbookExport() {
   const w = useWallet();
@@ -20,7 +20,7 @@ export function useWorkbookExport() {
     if (!w.all || busy) return;
     setBusy(true);
     try {
-      const model = walletExportModel({ all: w.all, statement: w.statement, entries: w.entries, checks: w.checks, summary: w.summary, range: w.range });
+      const model = walletExportModel({ all: w.all, statement: w.statement, entries: w.entries, checks: w.checks, summary: w.summary, range: w.range, services: w.services || [] });
       await downloadWalletWorkbook(model, { by: w.userEmail, at: riyadhNow(), isAdmin: w.isAdmin });
     } finally { setBusy(false); }
   }

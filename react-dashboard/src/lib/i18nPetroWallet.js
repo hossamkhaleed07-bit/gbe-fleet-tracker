@@ -2,6 +2,7 @@
 // by i18n.js.  Both languages must have exactly the same keys (src/lib/petroWallet.test.js).
 import { PETRO_WALLET_OV_I18N } from "./i18nPetroWalletOverview";
 import { PETRO_WALLET_PG_I18N } from "./i18nPetroWalletPages";
+import { PETRO_WALLET_SVC_I18N } from "./i18nPetroWalletServices";
 
 export const PETRO_WALLET_I18N = {
   ar: {
@@ -384,3 +385,9 @@ PETRO_WALLET_I18N.ar.ov = PETRO_WALLET_OV_I18N.ar;
 PETRO_WALLET_I18N.en.ov = PETRO_WALLET_OV_I18N.en;
 PETRO_WALLET_I18N.ar.pg = PETRO_WALLET_PG_I18N.ar;
 PETRO_WALLET_I18N.en.pg = PETRO_WALLET_PG_I18N.en;
+// service invoices (068)
+for (const lang of ["ar", "en"]) {
+  PETRO_WALLET_I18N[lang].svc = PETRO_WALLET_SVC_I18N[lang].svc;
+  Object.assign(PETRO_WALLET_I18N[lang].errors, PETRO_WALLET_SVC_I18N[lang].errors);
+  Object.assign(PETRO_WALLET_I18N[lang].kind, PETRO_WALLET_SVC_I18N[lang].kind);
+}

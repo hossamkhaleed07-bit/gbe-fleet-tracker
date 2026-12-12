@@ -492,3 +492,16 @@
 .pw-fold-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pw-gap); margin-top: var(--pw-gap); }
 @media (max-width: 1100px) { .pw-fold-grid { grid-template-columns: 1fr; } }
 .pw-fold-grid h4 { margin: 0 0 0.5rem; font-size: 0.9rem; }
+
+/* Service invoices (068) */
+.pw-bad-text { color: var(--c-red-ink); font-weight: 600; font-size: 0.78rem; }
+.pw-svc-lines { display: grid; gap: 0.3rem; overflow-x: auto; }
+.pw-svc-lines input { width: 100%; min-width: 4.5rem; padding: 0.35rem 0.45rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; }
+.pw-svc-lines td:first-child input { min-width: 12rem; }
+.pw-svc-box { display: grid; gap: 0.5rem; padding: 0.75rem 0.9rem; border: 1px solid var(--border); border-radius: 12px; }
+.pw-svc-box.warn { background: var(--c-orange-bg); border-color: transparent; }
+.pw-svc-box .wlt-help svg { vertical-align: -2px; }
+.pw-svc-matches { margin: 0.2rem 0 0; padding-inline-start: 1.1rem; display: grid; gap: 0.2rem; }
+.pw-svc-radios { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
+.pw-svc-open { display: grid; gap: 0.5rem; padding: 0.4rem 0.2rem; }
+.pw-svc-detail { font-size: 0.8rem; }

@@ -34,7 +34,7 @@ export const PETRO_WALLET_PG_I18N = {
       toStatement: "كشف الحساب يوم بيوم",
       toChecks: "المطابقات",
       toAccounting: "القائمة المحاسبية",
-      workbookHint: "ملف Excel كامل للفترة: ١٠ شيتات بالإنجليزي",
+      workbookHint: "ملف Excel كامل للفترة: ١٢ شيت بالإنجليزي",
       settledBefore: "غير {amount} اتسدد قبل بداية التتبع",
     },
     att: {
@@ -338,7 +338,7 @@ export const PETRO_WALLET_PG_I18N = {
       toStatement: "Statement day by day",
       toChecks: "Reconciliations",
       toAccounting: "Accounting statement",
-      workbookHint: "Full Excel workbook for the period: 10 sheets, in English",
+      workbookHint: "Full Excel workbook for the period: 12 sheets, in English",
       settledBefore: "Plus {amount} settled before tracking started",
     },
     att: {

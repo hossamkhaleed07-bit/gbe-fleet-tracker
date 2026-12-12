@@ -3,15 +3,19 @@
 // and renders the page of the current route (summary or a detail page) in <Outlet>.
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, Outlet, useSearchParams } from "react-router-dom";
-import { Ellipsis, Receipt, RefreshCw, Scale, Settings, SlidersHorizontal } from "lucide-react";
+import { Ellipsis, Receipt, RefreshCw, Scale, Settings, SlidersHorizontal, Wrench } from "lucide-react";
 import HeroPortal from "../components/HeroPortal";
 import { PetroEntryDialog, PetroImportDialog, PetroReconcileDialog, PetroThresholdDialog } from "../components/PetroWalletDialogs";
+import { PetroServiceDialog } from "../components/PetroServiceDialog";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 import { PETRO_WALLET_CHANGED, fmtDate, isNotInstalled, loadChecks, loadPetroWallet, petroWalletErrorMessage } from "../lib/petroWallet";
-import { PRESETS, loadAddedHistory, loadEntries, loadInvoices, prepareInvoices, presetRange, walletRange } from "../lib/petroWalletData";
+import { PRESETS, loadAddedHistory, loadEntries, loadInvoices, loadServices, prepareInvoices, presetRange, walletRange } from "../lib/petroWalletData";
 import { BASE } from "./petroWallet/shared";
 import "../wallet.css";
+
+// The card codes seen on fuel invoices (GBE-CRD-xx), for the service invoice's card field.
+const cardCodes = (all) => [...new Set((all || []).filter(i => i.cls === "card").map(i => i.card))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 
 // URL keys (the dashboard's own filter already uses from/to)
 const P = "pw"; const F = "pwFrom"; const T = "pwTo";
@@ -33,11 +37,12 @@ export default function PetroAppWallet() {
   const load = useCallback(async () => {
     setLoading(true);
     const invoices = Promise.all([loadInvoices(), loadAddedHistory()]);
-    const [w, c, e] = await Promise.all([loadPetroWallet(), loadChecks(), loadEntries()]);
+    const [w, c, e, sv] = await Promise.all([loadPetroWallet(), loadChecks(), loadEntries(), loadServices()]);
     const err = w.error || c.error || e.error;
     if (err) { setLoading(false); setError(err); return; }
     setError(null);
-    setData(d => ({ summary: w.summary, statement: w.statement, checks: c.data || [], entries: e.data || [], all: d?.all ?? null }));
+    // service invoices (068): an empty list if they cannot be read, so the wallet still shows
+    setData(d => ({ summary: w.summary, statement: w.statement, checks: c.data || [], entries: e.data || [], services: sv.data || [], servicesError: sv.error || null, all: d?.all ?? null }));
     window.dispatchEvent(new Event(PETRO_WALLET_CHANGED)); // the bell re-checks the low-balance alert
     const [inv, hist] = await invoices;
     setLoading(false);
@@ -128,6 +133,7 @@ export default function PetroAppWallet() {
               onClick={(e) => { e.stopPropagation(); setMenu(m => !m); }}><Ellipsis size={16} /></button>
             {menu && (
               <div className="pw-menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => openDialog("service")}><Wrench size={15} /> {t("petroWallet.svc.add")}</button>
                 <button type="button" role="menuitem" onClick={() => openDialog("entry", "adjustment")}><SlidersHorizontal size={15} /> {t("petroWallet.actions.adjustment")}</button>
                 <button type="button" role="menuitem" onClick={() => openDialog("reconcile")}><Scale size={15} /> {t("petroWallet.actions.reconcile")}</button>
                 <button type="button" role="menuitem" onClick={() => openDialog("threshold")}><Settings size={15} /> {t("petroWallet.actions.settings")}</button>
@@ -145,6 +151,7 @@ export default function PetroAppWallet() {
       {dialog?.type === "import" && <PetroImportDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "reconcile" && <PetroReconcileDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "threshold" && <PetroThresholdDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.type === "service" && <PetroServiceDialog summary={s} entries={data?.entries || []} cards={cardCodes(data?.all)} onClose={() => setDialog(null)} onDone={done} />}
     </>
   );
 

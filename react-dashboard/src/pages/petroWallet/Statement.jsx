@@ -6,6 +6,8 @@ import { downloadXlsx, fmtDate, fmtMoney } from "../../lib/petroWallet";
 import { dailyStatement, sumOf } from "../../lib/petroWalletData";
 import { DetailHead, Empty, InvoiceTable, exportInvoices, rowLink, useWallet } from "./shared";
 
+const money3 = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
+
 export default function PetroWalletStatement() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
@@ -17,10 +19,11 @@ export default function PetroWalletStatement() {
   function exportXlsx() {
     const cols = [
       { key: "date", header: t("petroWallet.pg.stmt.date"), width: 12 }, { key: "opening", header: t("petroWallet.pg.stmt.opening"), money: true },
-      { key: "recharges", header: t("petroWallet.pg.stmt.recharges"), money: true }, { key: "spent", header: t("petroWallet.pg.stmt.spent"), money: true },
+      { key: "recharges", header: t("petroWallet.pg.stmt.recharges"), money: true }, { key: "fuel", header: t("petroWallet.svc.fuel"), money: true },
+      { key: "services", header: t("petroWallet.svc.services"), money: true }, { key: "spent", header: t("petroWallet.pg.stmt.spent"), money: true },
       { key: "invoices", header: t("petroWallet.pg.stmt.invoices"), width: 9 }, { key: "closing", header: t("petroWallet.pg.stmt.closing"), money: true },
     ];
-    const rows = days.slice().reverse().map(d => ({ date: d.date, opening: d.opening, recharges: d.recharges + d.adjustments, spent: d.spent, invoices: d.invoices, closing: d.closing }));
+    const rows = days.slice().reverse().map(d => ({ date: d.date, opening: d.opening, recharges: d.recharges + d.adjustments, fuel: d.fuel, services: d.services, spent: d.spent, invoices: d.invoices, closing: d.closing }));
     downloadXlsx(`${t("petroWallet.pg.stmt.fileName")}-${range.from}_${range.to}.xlsx`, "Statement", cols, rows);
   }
 
@@ -50,6 +53,7 @@ export default function PetroWalletStatement() {
                     <td className="num-cell">
                       {d.spent ? fmtMoney(d.spent) : <span className="muted">—</span>}
                       <span className="pw-age">{t("petroWallet.pg.inv.count", { n: d.invoices })}</span>
+                      {d.services !== 0 && <span className="pw-age">{t("petroWallet.svc.stmtServices", { amount: fmtMoney(d.services), n: d.serviceCount })}</span>}
                     </td>
                     <td className={"num-cell" + (d.closing < 0 ? " neg" : "")}><b>{fmtMoney(d.closing)}</b></td>
                   </tr>
@@ -73,8 +77,10 @@ export default function PetroWalletStatement() {
 export function PetroWalletDay() {
   const { t, lang } = useLang();
   const { date } = useParams();
-  const { statement, all } = useWallet();
+  const { statement, all, services, link } = useWallet();
+  const navigate = useNavigate();
   const [d] = dailyStatement(statement, date, date, date);
+  const dayServices = (services || []).filter(s => s.date === date && !s.voided);
   const moves = statement.filter(r => r.row_date === date && (r.row_kind === "recharge" || r.row_kind === "adjustment"));
   const invoices = (all || []).filter(i => i.date === date).sort((a, b) => String(a.invoiceNumber).localeCompare(String(b.invoiceNumber)));
 
@@ -113,6 +119,21 @@ export function PetroWalletDay() {
           </div>
         )}
       </section>
+      {dayServices.length > 0 && (
+        <section className="pw-card">
+          <header className="pw-card-head"><div><h3>{t("petroWallet.svc.title")}</h3></div>
+            <button type="button" className="pw-link" onClick={() => navigate(link("services"))}>{t("petroWallet.pg.main.details")}</button></header>
+          <div className="pw-table-wrap">
+            <table className="pw-table">
+              <thead><tr><th>{t("petroWallet.svc.receipt")}</th><th>{t("petroWallet.svc.plate")}</th><th>{t("petroWallet.svc.type")}</th><th>{t("petroWallet.svc.project")}</th><th className="num-cell">{t("petroWallet.svc.totalCol")}</th></tr></thead>
+              <tbody>{dayServices.map(s => (
+                <tr key={s.id}><td dir="ltr"><b>{s.receipt}</b></td><td dir="ltr">{s.plate}</td><td>{t(`petroWallet.svc.types.${s.type === "oil_change" ? "oil_change" : "other"}`)}</td>
+                  <td>{s.project}</td><td className="num-cell">{money3(s.total)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <section className="pw-card">
         <header className="pw-card-head"><div><h3>{t("petroWallet.pg.day.invoices")}</h3></div></header>
         {all ? <InvoiceTable list={invoices} show={["branch", "person"]} /> : <Empty>{t("petroWallet.pg.loadingInvoices")}</Empty>}

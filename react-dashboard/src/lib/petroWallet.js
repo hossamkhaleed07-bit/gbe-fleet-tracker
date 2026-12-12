@@ -10,7 +10,7 @@ export const PROVIDER = "PetroApp";
 // Window event the wallet page fires after it (re)loads, so the bell re-checks.
 export const PETRO_WALLET_CHANGED = "petro-wallet-changed";
 export const ENTRY_TYPES = ["opening_balance", "recharge", "adjustment"];
-export const ROW_KINDS = [...ENTRY_TYPES, "invoices"];
+export const ROW_KINDS = [...ENTRY_TYPES, "invoices", "services"];
 
 // Every PETRO_WALLET_* code the database can raise.  The page shows petroWallet.errors.<CODE>.
 export const ERROR_CODES = [
@@ -21,6 +21,13 @@ export const ERROR_CODES = [
   "PETRO_WALLET_AMOUNT_MUST_NOT_BE_ZERO", "PETRO_WALLET_REASON_REQUIRED", "PETRO_WALLET_DUPLICATE_REQUEST_NUMBER",
   "PETRO_WALLET_IMPORT_EMPTY", "PETRO_WALLET_IMPORT_ROW_INVALID", "PETRO_WALLET_THRESHOLD_INVALID",
   "PETRO_WALLET_APP_BALANCE_REQUIRED", "PETRO_WALLET_APPEND_ONLY", "PETRO_WALLET_BAD_RANGE", "PETRO_WALLET_PROJECT_TOO_LONG",
+  // service invoices (068)
+  "PETRO_SERVICE_RECEIPT_REQUIRED", "PETRO_SERVICE_BAD_VALUE", "PETRO_SERVICE_BAD_TYPE", "PETRO_SERVICE_VEHICLE_REQUIRED",
+  "PETRO_SERVICE_VEHICLE_NOT_FOUND", "PETRO_SERVICE_ODOMETER_REQUIRED", "PETRO_SERVICE_PROJECT_REQUIRED", "PETRO_SERVICE_DUPLICATE_RECEIPT",
+  "PETRO_SERVICE_NO_LINES", "PETRO_SERVICE_LINE_INVALID", "PETRO_SERVICE_LINE_TOTAL_MISMATCH", "PETRO_SERVICE_REVERSE_NOT_ADJUSTMENT",
+  "PETRO_SERVICE_REVERSE_ALREADY", "PETRO_SERVICE_REVERSE_AMOUNT_MISMATCH", "PETRO_SERVICE_OIL_ONLY_FOR_OIL_CHANGE",
+  "PETRO_SERVICE_OIL_INTERVAL_REQUIRED", "PETRO_SERVICE_OIL_NEAR_DUPLICATE", "PETRO_SERVICE_OIL_DUPLICATE", "PETRO_SERVICE_OIL_NOT_FOUND",
+  "PETRO_SERVICE_OIL_ALREADY_LINKED", "PETRO_SERVICE_NOT_FOUND", "PETRO_SERVICE_ALREADY_VOIDED", "PETRO_SERVICE_PDF_ALREADY_ATTACHED",
 ];
 
 export function petroWalletError(error) {
@@ -85,6 +92,84 @@ export const importRecharges = (rows) => sb.rpc("petroapp_wallet_import_recharge
 });
 
 export const saveCheck = (appBalance, note) => sb.rpc("petroapp_wallet_save_check", { p_app_balance: appBalance, p_note: note || null, p_provider: PROVIDER });
+
+// ---------------------------------------------------------------------------
+// Service invoices (068): oil changes and other PetroApp services
+// ---------------------------------------------------------------------------
+export const SERVICE_TYPES = ["oil_change", "other"];
+export const SERVICE_PDF_BUCKET = "petroapp-service-invoices";
+
+// The invoice, its lines, the reversing adjustment (optional) and the oil change (optional), in one call.
+export const addServiceInvoice = ({ invoice, lines, reverseEntryId, reverseNote, oil }) =>
+  sb.rpc("petroapp_service_invoice_add", {
+    p_invoice: invoice, p_lines: lines, p_reverse_entry_id: reverseEntryId || null,
+    p_reverse_note: reverseNote || null, p_oil: oil || null, p_provider: PROVIDER,
+  });
+export const voidServiceInvoice = (id, reason) => sb.rpc("petroapp_service_invoice_void", { p_id: id, p_reason: reason });
+export const attachServicePdf = (id, path) => sb.rpc("petroapp_service_invoice_attach_pdf", { p_id: id, p_path: path });
+export const serviceOilMatches = (plate, date, odometer) =>
+  sb.rpc("petroapp_service_oil_matches", { p_plate: plate, p_date: date, p_odometer: odometer });
+
+// Uploads the receipt PDF and attaches it to the invoice.
+export async function uploadServicePdf(invoiceId, receipt, file) {
+  const ext = (file.name.split(".").pop() || "pdf").toLowerCase().replace(/[^a-z0-9]/g, "") || "pdf";
+  const path = `${String(receipt).replace(/[^\w-]+/g, "_")}/${invoiceId}.${ext}`;
+  const up = await sb.storage.from(SERVICE_PDF_BUCKET).upload(path, file, { contentType: file.type || undefined });
+  if (up.error) return { error: up.error };
+  return attachServicePdf(invoiceId, path);
+}
+export const servicePdfUrl = (path) => sb.storage.from(SERVICE_PDF_BUCKET).createSignedUrl(path, 300);
+
+// The vehicles for the form, with what the oil change needs (interval: the vehicle's, else its model's).
+export async function loadServiceVehicles() {
+  const [v, d] = await Promise.all([
+    sb.from("vehicles").select("vehicle_plate,model,project,oil_interval_km").order("vehicle_plate"),
+    sb.from("oil_model_defaults").select("model,interval_km"),
+  ]);
+  if (v.error) return { error: v.error };
+  const byModel = new Map((d.data || []).map(r => [String(r.model).trim().toLowerCase(), r.interval_km]));
+  return { data: (v.data || []).map(r => ({ ...r, interval: r.oil_interval_km || byModel.get(String(r.model || "").trim().toLowerCase()) || null })) };
+}
+
+// "121.140" / "1,234.5" -> a number with at most 3 decimals; anything else -> null.
+export function parseAmount3(v) {
+  if (v == null || String(v).trim() === "") return null;
+  const s = String(v).trim().replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660)).replace(/٫/g, ".").replace(/[٬,\s]/g, "");
+  if (!/^\d+(\.\d{1,3})?$/.test(s)) return null;
+  return Number(s);
+}
+
+// Checks the form's lines (as typed) like the database does; sums in thousandths.
+// Each line: before VAT + VAT = total (the total is worked out when left empty).  Empty rows are skipped.
+export function serviceLinesCheck(lines) {
+  const out = []; const errors = [];
+  let sub = 0; let vat = 0;
+  const empty = (x) => String(x ?? "").trim() === "";
+  lines.forEach((l, i) => {
+    // a row with no description and no amount is empty (the quantity starts at 1)
+    if (empty(l.description) && [l.before_vat, l.vat, l.total].every(empty)) return;
+    const q = parseAmount3(l.quantity); const b = parseAmount3(l.before_vat);
+    const v = empty(l.vat) ? 0 : parseAmount3(l.vat);
+    const typed = empty(l.total) ? null : parseAmount3(l.total);
+    if (empty(l.description) || q == null || q <= 0 || b == null || v == null || (!empty(l.total) && typed == null)) {
+      errors.push({ line: i + 1, code: "PETRO_SERVICE_LINE_INVALID" }); return;
+    }
+    const k = Math.round(b * 1000) + Math.round(v * 1000);
+    if (typed != null && Math.round(typed * 1000) !== k) { errors.push({ line: i + 1, code: "PETRO_SERVICE_LINE_TOTAL_MISMATCH" }); return; }
+    sub += Math.round(b * 1000); vat += Math.round(v * 1000);
+    out.push({ description: String(l.description).trim(), quantity: q, before_vat: b, vat: v, total: k / 1000 });
+  });
+  return { lines: out, errors, subtotal: sub / 1000, vat: vat / 1000, total: (sub + vat) / 1000 };
+}
+
+// Adjustments this invoice may replace: negative, not reversed yet and not a reversal, whose
+// amount is minus the invoice total to the halala (as the database checks).  Same date first.
+export function reversibleAdjustments(entries, total, date) {
+  const reversed = new Set((entries || []).map(e => e.reverses_entry_id).filter(Boolean));
+  return (entries || []).filter(e => e.entry_type === "adjustment" && !e.reverses_entry_id && !reversed.has(e.id)
+    && Number(e.amount) < 0 && total > 0 && Math.round(Math.abs(-Number(e.amount) - total) * 1000) <= 10)
+    .sort((a, b) => Number(b.entry_date === date) - Number(a.entry_date === date) || String(b.entry_date).localeCompare(String(a.entry_date)));
+}
 
 export const setThreshold = (days) => sb.rpc("petroapp_wallet_set_threshold", { p_days: days, p_provider: PROVIDER });
 
@@ -425,7 +510,7 @@ const money = (n) => Math.round(n * 100) / 100;
 const cents = (v) => Math.round(Number(v || 0) * 1000);
 export function periodSummary(statement, from, to, loadedTo) {
   const rows = (statement || []).slice().sort((a, b) => (a.row_date < b.row_date ? -1 : a.row_date > b.row_date ? 1 : 0));
-  let opening = 0; let recharged = 0; let adjustments = 0; let spent = 0; let invoices = 0;
+  let opening = 0; let recharged = 0; let adjustments = 0; let spent = 0; let invoices = 0; let services = 0; let serviceCount = 0;
   for (const r of rows) {
     const inn = cents(r.money_in); const out = cents(r.money_out);
     if (r.row_date < from) { opening = cents(r.running_balance); continue; }
@@ -434,11 +519,13 @@ export function periodSummary(statement, from, to, loadedTo) {
     else if (r.row_kind === "recharge") recharged += inn;
     else if (r.row_kind === "adjustment") adjustments += inn - out;
     else if (r.row_kind === "invoices") { spent += out; invoices += Number(r.invoice_count || 0); }
+    else if (r.row_kind === "services") { spent += out; services += out; serviceCount += 1; }
   }
   const end = loadedTo && loadedTo < to ? loadedTo : to;
   const days = end >= from ? Math.round((new Date(`${end}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / 86400000) + 1 : 0;
   return {
     from, to, opening: opening / 1000, recharged: recharged / 1000, adjustments: adjustments / 1000, spent: spent / 1000, invoices,
+    fuel: (spent - services) / 1000, services: services / 1000, serviceCount,
     closing: (opening + recharged + adjustments - spent) / 1000, days, avg: days ? money(spent / 1000 / days) : null, partial: !!loadedTo && loadedTo < to,
   };
 }

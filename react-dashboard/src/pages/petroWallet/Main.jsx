@@ -1,10 +1,10 @@
 // PetroApp Wallet summary: today's balance, the period in one line, four cards that
 // open their own pages, the balance chart and at most three things to look at.
 import { useNavigate } from "react-router-dom";
-import { AlarmClock, ArrowLeft, ArrowRight, BadgeCheck, BookOpenCheck, FileSpreadsheet, CircleCheck, CircleHelp, Hash, Hourglass, Scale, TriangleAlert, Users, Wallet, Banknote, Fuel } from "lucide-react";
+import { AlarmClock, ArrowLeft, ArrowRight, BadgeCheck, BookOpenCheck, FileSpreadsheet, CircleCheck, CircleHelp, Hash, Hourglass, Scale, TriangleAlert, Users, Wallet, Banknote, Fuel, Wrench } from "lucide-react";
 import PetroBalanceChart from "../../components/PetroBalanceChart";
 import { useLang } from "../../contexts/LanguageContext";
-import { balanceSeries, fmtDate, fmtMoney, fmtPct, fmtWhole, periodSummary } from "../../lib/petroWallet";
+import { balanceSeries, fmtDate, fmtMoney, fmtWhole, periodSummary } from "../../lib/petroWallet";
 import { addDays, advancesView, settledInRange, sumOf, attentionItems, inRange, rechargesView, settlementsView, costView } from "../../lib/petroWalletData";
 import { useWallet, useWorkbookExport } from "./shared";
 
@@ -39,9 +39,9 @@ export default function PetroWalletMain() {
     { key: "recharges", to: "recharges", tone: "green", icon: <Banknote size={18} />, label: t("petroWallet.pg.main.recharges"), value: rech.total,
       lines: [t("petroWallet.pg.main.rechargesSub", { n: rech.count })] },
     { key: "spent", to: "cost", tone: "blue", icon: <Fuel size={18} />, label: t("petroWallet.pg.main.spent"), value: ps.spent,
-      lines: !cost ? [] : [t("petroWallet.pg.main.spentCompany", { amount: fmtWhole(cost.company), pct: fmtPct(cost.company, cost.total) }),
-        t("petroWallet.pg.main.spentAdvances", { amount: fmtWhole(cost.advances), pct: fmtPct(cost.advances, cost.total) }),
-        ...(cost.unclassified ? [t("petroWallet.pg.main.spentUnclassified", { amount: fmtWhole(cost.unclassified) })] : [])] },
+      lines: [t("petroWallet.svc.main.fuel", { amount: fmtWhole(ps.fuel) }), t("petroWallet.svc.main.services", { amount: fmtWhole(ps.services) }),
+        ...(!cost ? [] : [t("petroWallet.svc.main.fuelSplit", { company: fmtWhole(cost.company), advances: fmtWhole(cost.advances) }),
+          ...(cost.unclassified ? [t("petroWallet.pg.main.spentUnclassified", { amount: fmtWhole(cost.unclassified) })] : [])])] },
     { key: "advances", to: "advances", tone: adv?.total.overdue > 0 ? "red" : "orange", icon: <Users size={18} />, label: t("petroWallet.pg.main.open"), value: adv?.total.open,
       lines: !adv ? [] : [adv.total.overdue > 0 ? t("petroWallet.pg.main.openOverdue", { amount: fmtWhole(adv.total.overdue) }) : t("petroWallet.pg.main.openNoOverdue"),
         t("petroWallet.pg.main.openSub", { n: adv.total.people })], bad: adv?.total.overdue > 0 },
@@ -104,7 +104,7 @@ export default function PetroWalletMain() {
             <div className="pw-sum-item out">
               <span className="pw-sum-label">{t("petroWallet.ov.sum.spent")}</span>
               <b>{fmtWhole(ps.spent)}</b>
-              <small>{t("petroWallet.ov.sum.invoices", { n: ps.invoices.toLocaleString("en-US") })}</small>
+              <small>{t("petroWallet.svc.main.sumSplit", { fuel: fmtWhole(ps.fuel), services: fmtWhole(ps.services) })}</small>
             </div>
             <i className="pw-op">=</i>
             <div className="pw-sum-item close">
@@ -121,6 +121,7 @@ export default function PetroWalletMain() {
             <div className="pw-links">
               <button type="button" className="pw-link" onClick={() => navigate(link("statement"))}>{t("petroWallet.pg.main.toStatement")} <Arrow size={14} /></button>
               <button type="button" className="pw-link" onClick={() => navigate(link("checks"))}>{t("petroWallet.pg.main.toChecks")} <Arrow size={14} /></button>
+              <button type="button" className="pw-link" onClick={() => navigate(link("services"))}><Wrench size={14} /> {t("petroWallet.svc.main.toServices", { n: ps.serviceCount })} <Arrow size={14} /></button>
               <button type="button" className="pw-link" onClick={() => navigate(link("accounting"))}><BookOpenCheck size={14} /> {t("petroWallet.pg.main.toAccounting")} <Arrow size={14} /></button>
               <button type="button" className="btn pw-export" onClick={xl.run} disabled={!xl.ready || xl.busy} title={t("petroWallet.pg.main.workbookHint")}>
                 <FileSpreadsheet size={15} /> {xl.busy ? t("petroWallet.pg.acc.exporting") : !xl.ready ? t("petroWallet.pg.loadingInvoices") : t("petroWallet.pg.acc.workbook")}
