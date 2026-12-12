@@ -39,8 +39,54 @@ export const loadAddedHistory = () => fetchAll((opts) => sb.from("fuel_invoice_s
 
 // Wallet entries (opening balance, recharges, adjustments), oldest first.
 export const loadEntries = () => fetchAll((opts) => sb.from("petroapp_wallet_entries")
-  .select("id,entry_type,amount,entry_date,request_number,payment_reference,method,note,source,created_by_email,created_at", opts)
+  .select("id,entry_type,amount,entry_date,request_number,payment_reference,method,note,source,created_by_email,created_at,reverses_entry_id,service_invoice_id", opts)
   .eq("provider", PROVIDER).order("entry_date").order("created_at").order("id"));
+
+// Service invoices (068) with their lines and voids, voided ones included (marked).
+export async function loadServices() {
+  const [inv, lines, voids, oil] = await Promise.all([
+    fetchAll((opts) => sb.from("petroapp_service_invoices").select("*", opts).eq("provider", PROVIDER).order("invoice_date").order("id")),
+    fetchAll((opts) => sb.from("petroapp_service_invoice_lines").select("invoice_id,line_no,description,quantity,before_vat,vat,total", opts).order("invoice_id").order("line_no")),
+    fetchAll((opts) => sb.from("petroapp_service_invoice_voids").select("invoice_id,reason,created_by_email,created_at", opts).order("invoice_id")),
+    fetchAll((opts) => sb.from("oil_changes").select("id,service_invoice_id,change_date,change_odo,next_odo", opts).not("service_invoice_id", "is", null).order("id")),
+  ]);
+  const error = inv.error || lines.error || voids.error || oil.error;
+  if (error) return { error };
+  return { data: prepareServices(inv.data, lines.data, voids.data, oil.data) };
+}
+
+// One service invoice with everything the pages need.
+export function prepareServices(rows, lines = [], voids = [], oil = []) {
+  const linesOf = groupBy(lines || [], l => l.invoice_id);
+  const voidOf = new Map((voids || []).map(v => [v.invoice_id, v]));
+  const oilOf = new Map((oil || []).map(o => [o.service_invoice_id, o]));
+  return (rows || []).map(r => {
+    const v = voidOf.get(r.id);
+    return {
+      id: r.id, date: String(r.invoice_date).slice(0, 10), receipt: r.receipt_number, plate: r.vehicle_plate,
+      odometer: r.odometer == null ? null : Number(r.odometer), providerName: clean(r.provider_name), city: clean(r.provider_city),
+      type: r.service_type, project: r.project, card: clean(r.card), subtotal: Number(r.subtotal), vat: Number(r.vat), total: Number(r.total),
+      pdfPath: r.pdf_path || null, note: clean(r.note), source: r.source, by: r.created_by_email, createdAt: r.created_at,
+      voided: !!v, voidReason: v?.reason || null, voidBy: v?.created_by_email || null,
+      lines: (linesOf.get(r.id) || []).map(l => ({ ...l, quantity: Number(l.quantity), before_vat: Number(l.before_vat), vat: Number(l.vat), total: Number(l.total) })),
+      oilChange: oilOf.get(r.id) || null,
+    };
+  });
+}
+
+// Service invoices that count (not voided) in from..to: totals, by project and by card.
+export function servicesView(list, from, to) {
+  const active = (list || []).filter(s => !s.voided && s.date >= from && s.date <= to);
+  const by = (keyOf) => [...groupBy(active, keyOf)].map(([key, l]) => ({ key, count: l.length, total: sumOf(l, (s) => s.total) }))
+    .sort((a, b) => b.total - a.total || String(a.key).localeCompare(String(b.key)));
+  return {
+    list: active.slice().sort((a, b) => b.date.localeCompare(a.date) || String(b.receipt).localeCompare(String(a.receipt))),
+    voided: (list || []).filter(s => s.voided && s.date >= from && s.date <= to),
+    count: active.length, total: sumOf(active, (s) => s.total), subtotal: sumOf(active, (s) => s.subtotal), vat: sumOf(active, (s) => s.vat),
+    oilChange: sumOf(active.filter(s => s.type === "oil_change"), (s) => s.total), other: sumOf(active.filter(s => s.type !== "oil_change"), (s) => s.total),
+    projects: by(s => s.project), cards: by(s => s.card || ""),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Dates
@@ -302,18 +348,22 @@ export function dailyStatement(statement, from, to, lastDayShown) {
   let i = 0; let balance = null;
   while (i < rows.length && rows[i].row_date < from) { balance = Number(rows[i].running_balance); i++; }
   for (let d = from; d <= end; d = addDays(d, 1)) {
-    const day = { date: d, opening: balance ?? 0, recharges: 0, adjustments: 0, spent: 0, invoices: 0, started: balance != null };
+    const day = { date: d, opening: balance ?? 0, recharges: 0, adjustments: 0, spent: 0, fuel: 0, services: 0, invoices: 0, serviceCount: 0, started: balance != null };
     while (i < rows.length && rows[i].row_date === d) {
-      const r = rows[i]; const inn = Number(r.money_in || 0); const outv = Number(r.money_out || 0);
-      if (r.row_kind === "opening_balance") { day.opening += inn - outv; day.started = true; }
+      const r = rows[i]; const inn = cents(r.money_in); const outv = cents(r.money_out);
+      if (r.row_kind === "opening_balance") { day.opening = cents(day.opening) / 1000 + (inn - outv) / 1000; day.started = true; }
       else if (r.row_kind === "recharge") day.recharges += inn;
       else if (r.row_kind === "adjustment") day.adjustments += inn - outv;
-      else if (r.row_kind === "invoices") { day.spent += outv; day.invoices += Number(r.invoice_count || 0); }
+      else if (r.row_kind === "invoices") { day.fuel += outv; day.invoices += Number(r.invoice_count || 0); }
+      else if (r.row_kind === "services") { day.services += outv; day.serviceCount += 1; }
       balance = Number(r.running_balance); i++;
     }
     if (!day.started) continue; // before the opening balance
-    day.closing = money(day.opening + day.recharges + day.adjustments - day.spent);
-    for (const k of ["opening", "recharges", "adjustments", "spent"]) day[k] = money(day[k]);
+    // money sums in thousandths (service invoices have 3 decimals); shown amounts keep them
+    for (const k of ["recharges", "adjustments", "fuel", "services"]) day[k] = day[k] / 1000;
+    day.spent = (cents(day.fuel) + cents(day.services)) / 1000;
+    day.opening = cents(day.opening) / 1000;
+    day.closing = (cents(day.opening) + cents(day.recharges) + cents(day.adjustments) - cents(day.spent)) / 1000;
     out.push(day);
   }
   return out;
@@ -373,12 +423,13 @@ export function accountingView({ all, statement, from, to, loadedTo }) {
   const recharges = money(ps.recharged + ps.adjustments);
   const walletClosing = statementBalanceOn(statement, to) ?? 0;
   const calcClosing = (cents(ps.opening) + cents(recharges) - cents(ps.spent)) / 1000;
-  const companyPlusAdv = (cents(company) + cents(issued)) / 1000;
+  // Total Spent = fuel (company cost + advances) + service invoices (068, always company cost)
+  const companyPlusAdv = (cents(company) + cents(issued) + cents(ps.services)) / 1000;
   const calcEnd = (cents(start) + cents(issued) - cents(settled) - cents(settledBefore)) / 1000;
   return {
     ps, list,
-    wallet: { opening: ps.opening, recharges, adjustments: ps.adjustments, spent: ps.spent, closing: walletClosing, calc: calcClosing, ok: sameCents(calcClosing, walletClosing) },
-    spent: { total: ps.spent, company, issued, unclassified, invoices: sumOf(list), sum: companyPlusAdv, ok: sameCents(ps.spent, companyPlusAdv) },
+    wallet: { opening: ps.opening, recharges, adjustments: ps.adjustments, spent: ps.spent, fuel: ps.fuel, services: ps.services, closing: walletClosing, calc: calcClosing, ok: sameCents(calcClosing, walletClosing) },
+    spent: { total: ps.spent, fuel: ps.fuel, services: ps.services, serviceCount: ps.serviceCount, company, issued, unclassified, invoices: sumOf(list), sum: companyPlusAdv, ok: sameCents(ps.spent, companyPlusAdv) },
     advances: { start, issued, settled, settledBefore, end, calc: calcEnd, ok: sameCents(calcEnd, end),
       settledCount: tracked.length, beforeCount: before.length },
     tracked, before,
@@ -388,13 +439,19 @@ export function accountingView({ all, statement, from, to, loadedTo }) {
 // Every movement as a row, oldest first, with the wallet's running balance and what is
 // owed in advances.  Debit/credit: the wallet's, except settlement rows (Advances Receivable).
 // "settledBefore": settled before tracking started (estimated date), its own type and total.
-const LEDGER_ORDER = { opening: 0, recharge: 1, adjustment: 1, company: 2, advance: 2, unclassified: 2, settled: 3, settledBefore: 3 };
+const LEDGER_ORDER = { opening: 0, recharge: 1, adjustment: 1, company: 2, advance: 2, unclassified: 2, service: 2, settled: 3, settledBefore: 3 };
 const isSettlement = (r) => r.type === "settled" || r.type === "settledBefore";
 export function walletLedger({ all, statement, from, to, opening, advancesStart }) {
   const rows = [];
   for (const r of statement || []) {
-    if (r.row_date < from || r.row_date > to || (r.row_kind !== "recharge" && r.row_kind !== "adjustment")) continue;
-    const amt = Number(r.money_in || 0) - Number(r.money_out || 0);
+    if (r.row_date < from || r.row_date > to) continue;
+    if (r.row_kind === "services") { // a service invoice (068): ref = receipt, payment_reference = plate
+      rows.push({ key: `v${r.entry_id}`, date: r.row_date, type: "service", ref: r.request_number || "", plate: r.payment_reference || "",
+        serviceType: r.method, provider: r.note, credit: Number(r.money_out || 0) || null, debit: null });
+      continue;
+    }
+    if (r.row_kind !== "recharge" && r.row_kind !== "adjustment") continue;
+    const amt = (cents(r.money_in) - cents(r.money_out)) / 1000;
     rows.push({ key: `e${r.entry_id}`, date: r.row_date, type: r.row_kind, ref: r.request_number || r.payment_reference || r.note || "",
       debit: amt > 0 ? amt : null, credit: amt < 0 ? -amt : null });
   }
@@ -493,6 +550,7 @@ export function groupLedger(ledger, by = "day") {
       ...g,
       recharges: sumOf(of(g.rows, "recharge", "adjustment"), (r) => (r.debit || 0) - (r.credit || 0)),
       company: sumOf(of(g.rows, "company"), (r) => r.credit),
+      services: sumOf(of(g.rows, "service"), (r) => r.credit),
       issued: sumOf(of(g.rows, "advance"), (r) => r.credit),
       unclassified: sumOf(of(g.rows, "unclassified"), (r) => r.credit),
       settled: sumOf(of(g.rows, "settled"), (r) => r.credit),
@@ -505,7 +563,7 @@ export function groupLedger(ledger, by = "day") {
 // Totals of the groups (equal to the ledger's).
 export function groupTotals(groups) {
   const t = {};
-  for (const k of ["recharges", "company", "issued", "unclassified", "settled", "settledBefore"]) t[k] = sumOf(groups, (g) => g[k]);
+  for (const k of ["recharges", "company", "services", "issued", "unclassified", "settled", "settledBefore"]) t[k] = sumOf(groups, (g) => g[k]);
   t.invoices = groups.reduce((n, g) => n + g.invoices, 0);
   return t;
 }
@@ -525,5 +583,7 @@ export function groupDetail(g) {
     key: k, code: l[0].inv.code || "", before: l[0].type === "settledBefore", count: l.length,
     people: new Set(l.map(r => r.inv.personKey)).size, total: sumOf(l, (r) => r.credit),
   })).sort((a, b) => Number(a.before) - Number(b.before) || b.total - a.total);
-  return { recharges, company, people, settlements, unclassified: inv("unclassified") };
+  const services = g.rows.filter(r => r.type === "service")
+    .map(r => ({ key: r.key, date: r.date, ref: r.ref, plate: r.plate, serviceType: r.serviceType, amount: r.credit }));
+  return { recharges, company, services, people, settlements, unclassified: inv("unclassified") };
 }

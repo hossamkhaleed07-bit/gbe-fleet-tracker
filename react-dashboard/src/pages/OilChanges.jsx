@@ -132,7 +132,8 @@ function HistoryDialog({ row, onClose, onChanged }) {
     let cancelled = false;
     (async () => {
       const [c, r, v] = await Promise.all([
-        sb.from("oil_changes").select("*").eq("vehicle_plate", row.vehicle_plate)
+        // the PetroApp service invoice of a change (068): its cost and receipt
+        sb.from("oil_changes").select("*, service:petroapp_service_invoices(receipt_number,total,pdf_path)").eq("vehicle_plate", row.vehicle_plate)
           .order("change_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }),
         sb.rpc("oil_valid_readings", { p_plate: row.vehicle_plate }),
         sb.from("vehicles").select("oil_interval_km,oil_time_limit_months").eq("vehicle_plate", row.vehicle_plate).maybeSingle(),
@@ -149,6 +150,11 @@ function HistoryDialog({ row, onClose, onChanged }) {
   async function openPhoto(path) {
     const { data, error } = await sb.storage.from("oil-invoices").createSignedUrl(path, 300);
     if (error) return showToast("Could not open the invoice: " + error.message, "error");
+    window.open(data.signedUrl, "_blank", "noopener");
+  }
+  async function openServicePdf(path) {
+    const { data, error } = await sb.storage.from("petroapp-service-invoices").createSignedUrl(path, 300);
+    if (error) return showToast("Could not open the receipt: " + error.message, "error");
     window.open(data.signedUrl, "_blank", "noopener");
   }
 
@@ -171,14 +177,16 @@ function HistoryDialog({ row, onClose, onChanged }) {
           <h3>Oil changes</h3>
           {changes == null ? <div className="oc-skel" /> : !changes.length ? <p className="oc-muted">No oil change recorded yet.</p> : (
             <table className="oc-mini">
-              <thead><tr><th>Date</th><th>Odometer</th><th>Distance</th><th>Next at</th><th>Recorded by</th><th>Notes</th><th /></tr></thead>
+              <thead><tr><th>Date</th><th>Odometer</th><th>Distance</th><th>Next at</th><th>Cost (SAR)</th><th>Recorded by</th><th>Notes</th><th /></tr></thead>
               <tbody>
                 {changes.map(c => (
                   <tr key={c.id}>
                     <td>{dmy(c.change_date)}</td><td>{fmtKm(c.change_odo)}</td><td>{fmtKm(c.change_interval_km)}</td><td>{fmtKm(c.next_odo)}</td>
+                    <td title={c.service ? `PetroApp receipt ${c.service.receipt_number}` : ""}>{c.service ? Number(c.service.total).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 }) : "—"}</td>
                     <td title={c.recorded_by_email || ""}>{c.recorded_by_email ? c.recorded_by_email.split("@")[0] : "—"}</td>
                     <td className="oc-notes">{c.notes || ""}</td>
-                    <td>{c.invoice_photo_path && <button type="button" className="oc-link" onClick={() => openPhoto(c.invoice_photo_path)}>Invoice</button>}</td>
+                    <td>{c.invoice_photo_path && <button type="button" className="oc-link" onClick={() => openPhoto(c.invoice_photo_path)}>Invoice</button>}
+                      {c.service?.pdf_path && <button type="button" className="oc-link" onClick={() => openServicePdf(c.service.pdf_path)}>Receipt {c.service.receipt_number}</button>}</td>
                   </tr>
                 ))}
               </tbody>

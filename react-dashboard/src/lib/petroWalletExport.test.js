@@ -128,8 +128,8 @@ describe("the workbook", () => {
   };
   const val = (v) => (v && typeof v === "object" && "result" in v ? v.result : v);
 
-  it("eleven English sheets, the file name, a title block and frozen header", () => {
-    expect(wb.worksheets.map(w => w.name)).toEqual(["Summary", "Ledger", "Ledger Summary", "Daily Statement", "Recharges", "Cost by Project", "Cost by Card", "Advances Aging", "Settlements", "Invoices", "Reconciliation"]);
+  it("twelve English sheets, the file name, a title block and frozen header", () => {
+    expect(wb.worksheets.map(w => w.name)).toEqual(["Summary", "Ledger", "Ledger Summary", "Daily Statement", "Recharges", "Cost by Project", "Cost by Card", "Advances Aging", "Settlements", "Invoices", "Service Invoices", "Reconciliation"]);
     expect(exportFileName(range.from, range.to)).toBe("GBE_PetroApp_Wallet_2026-12-01_to_2026-12-15.xlsx");
     for (const ws of wb.worksheets) {
       expect(ws.getCell("A1").value).toBe("GBE Logistics");
@@ -228,14 +228,16 @@ describe("Ledger Summary sheet", () => {
     expect(total.getCell(3).value).toMatchObject({ formula: expect.stringMatching(/^SUM\(C8:C\d+\)$/), result: page.recharges });
     expect(val(total.getCell(4).value)).toBe(page.company);
     expect(val(total.getCell(5).value)).toBe(page.issued);
-    expect(val(total.getCell(7).value)).toBe(page.settled);
-    expect(val(total.getCell(8).value)).toBe(page.settledBefore);
-    expect(val(total.getCell(9).value)).toBe(model.acc.wallet.closing);
-    expect(val(total.getCell(10).value)).toBe(model.acc.advances.end);
+    expect(total.getCell(6).value).toMatchObject({ formula: expect.stringMatching(/^SUM\(F8:F\d+\)$/) }); // services: none in this data
+    expect(page.services).toBe(0);
+    expect(val(total.getCell(8).value)).toBe(page.settled);
+    expect(val(total.getCell(9).value)).toBe(page.settledBefore);
+    expect(val(total.getCell(10).value)).toBe(model.acc.wallet.closing);
+    expect(val(total.getCell(11).value)).toBe(model.acc.advances.end);
   });
   it("balances are running formulas from the opening row", () => {
-    expect(ws.getCell("I7").value).toBe(model.acc.wallet.opening);
-    expect(ws.getCell("I8").value.formula).toBe("I7+C8-D8-E8-F8");
-    expect(ws.getCell("J8").value.formula).toBe("J7+E8-G8-H8");
+    expect(ws.getCell("J7").value).toBe(model.acc.wallet.opening);
+    expect(ws.getCell("J8").value.formula).toBe("J7+C8-D8-E8-F8-G8");
+    expect(ws.getCell("K8").value.formula).toBe("K7+E8-H8-I8");
   });
 });

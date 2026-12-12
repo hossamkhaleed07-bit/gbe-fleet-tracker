@@ -4,7 +4,7 @@
 //                            #,##0.00 with negatives in red, totals as SUM formulas
 //   downloadWalletWorkbook() -> builds it in the browser and saves it
 import {
-  AGING, accountingView, groupLedger, groupTotals, advancesAging, companyCostView, costView, dailyStatement, rechargesView, settlementsView, sumOf, walletLedger,
+  AGING, accountingView, groupLedger, groupTotals, advancesAging, companyCostView, costView, dailyStatement, rechargesView, servicesView, settlementsView, sumOf, walletLedger,
 } from "./petroWalletData";
 
 export const exportFileName = (from, to) => `GBE_PetroApp_Wallet_${from}_to_${to}.xlsx`;
@@ -15,7 +15,7 @@ const GREEN = "FF1F4D3D";
 
 export const TYPE_LABEL = {
   opening: "Opening Balance", recharge: "Recharge", adjustment: "Adjustment", company: "Company Cost",
-  advance: "Advance Issued", unclassified: "Unclassified", settled: "Advance Settled", settledBefore: "Settled Before Tracking",
+  advance: "Advance Issued", unclassified: "Unclassified", service: "Service Invoice", settled: "Advance Settled", settledBefore: "Settled Before Tracking",
 };
 const KIND_LABEL = { company: "Company Cost", settled: "Advance Settled", outstanding: "Advance Open", waiting: "Advance Open (waiting for NID)", unclassified: "Unclassified" };
 
@@ -30,7 +30,7 @@ const hasPerson = (i) => !!i.nid || i.useType === "SUP Use" || i.useType === "DA
 const checkText = (ok, diff) => (ok ? "Matches ✓" : `Off by ${Number(diff).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 
 // Everything the workbook shows, from the same functions as the pages.
-export function walletExportModel({ all, statement, entries, checks, summary, range }) {
+export function walletExportModel({ all, statement, entries, checks, summary, range, services = [] }) {
   const { from, to } = range;
   const loadedTo = summary.invoices_loaded_to;
   const acc = accountingView({ all, statement, from, to, loadedTo });
@@ -45,7 +45,8 @@ export function walletExportModel({ all, statement, entries, checks, summary, ra
   const invoices = acc.list.slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.invoiceNumber).localeCompare(String(b.invoiceNumber)));
   const periodChecks = (checks || []).filter(c => c.checked_on >= from && c.checked_on <= to);
   const ledgerDays = groupLedger(ledger, "day");
-  return { range, acc, ledger, ledgerDays, ledgerTotals: groupTotals(ledgerDays), days, recharges, cost, company, aging, settlements, invoices, checks: periodChecks, asOf: lastDay };
+  const svc = servicesView(services, from, to);
+  return { range, acc, ledger, ledgerDays, ledgerTotals: groupTotals(ledgerDays), days, recharges, cost, company, aging, settlements, invoices, checks: periodChecks, asOf: lastDay, services: svc };
 }
 
 // ---------------------------------------------------------------------------
@@ -129,17 +130,20 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     section("1. Wallet: Opening Balance + Recharges − Total Spent = Closing Balance");
     const rO = line("Opening Balance", w.opening);
     const rR = line("Recharges", w.recharges, w.adjustments ? `Includes adjustments of ${w.adjustments.toFixed(2)}` : "");
-    const rS = line("Total Spent", w.spent, `${acc.ps.invoices} invoices`);
+    const rS = line("Total Spent", w.spent, `Fuel ${money2(w.fuel).toFixed(2)} (${acc.ps.invoices} invoices) + Services ${w.services.toFixed(3)} (${acc.ps.serviceCount} service invoices)`);
     const rC = line("Closing Balance (calculated)", { formula: `${B(rO)}+${B(rR)}-${B(rS)}`, result: w.calc });
     const rW = line("Closing Balance (wallet statement)", w.closing, acc.ps.partial ? "Invoices are loaded only up to an earlier date" : "");
     check(w.ok, w.calc - w.closing, `IF(ROUND(${B(rC)}-${B(rW)},2)=0,"Matches ✓","Off by "&TEXT(${B(rC)}-${B(rW)},"#,##0.00"))`);
 
-    section("2. Spent: Total Spent = Company Cost + Advances Issued");
+    section("2. Spent: Total Spent = Fuel (Company Cost + Advances Issued) + Services");
     const rT = line("Total Spent", { formula: B(rS), result: sp.total });
-    const rCo = line("Company Cost", sp.company, "Status Not Required only");
+    line("  Fuel", sp.fuel, "Fuel invoices");
+    line("  Services (oil change)", sp.services, "PetroApp service invoices, company cost");
+    const rCo = line("Company Cost", sp.company, "Fuel, Status Not Required only");
     const rAi = line("Advances Issued", sp.issued, "Being Processed, Added, waiting for NID, SUP Use");
+    const rSv = line("Services (company cost)", sp.services, `${sp.serviceCount} service invoices`);
     line("Unclassified", sp.unclassified, sp.unclassified ? "Status not recognised: neither company cost nor advance" : "");
-    const rSum = line("Company Cost + Advances Issued", { formula: `${B(rCo)}+${B(rAi)}`, result: sp.sum });
+    const rSum = line("Company Cost + Advances Issued + Services", { formula: `${B(rCo)}+${B(rAi)}+${B(rSv)}`, result: sp.sum });
     check(sp.ok, sp.total - sp.sum, `IF(ROUND(${B(rT)}-${B(rSum)},2)=0,"Matches ✓","Off by "&TEXT(${B(rT)}-${B(rSum)},"#,##0.00"))`);
 
     section("3. Advances: At Start + Issued − Settled = At End");
@@ -175,7 +179,7 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     const first = s.row + 1;
     for (const r of ledger.rows) {
       const i = r.inv;
-      s.add({ date: r.date, type: TYPE_LABEL[r.type], ref: r.ref, code: r.code || "", branch: i?.branch || "", person: i && hasPerson(i) ? personText(i) : "",
+      s.add({ date: r.date, type: TYPE_LABEL[r.type], ref: r.ref, code: r.code || "", branch: i?.branch || r.plate || "", person: i && hasPerson(i) ? personText(i) : "",
         nid: i ? nidText(i, isAdmin) : "", debit: r.debit, credit: r.credit, balance: r.balance, advances: r.advances }, r.type === "opening" ? { bold: true } : {});
     }
     const last = s.row;
@@ -195,7 +199,8 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     const s = newSheet(wb, "Ledger Summary", "Ledger Summary — by day", meta, [
       { header: "Date", key: "date", type: "date" }, { header: "Invoices", key: "invoices", type: "int", width: 10 },
       { header: "Recharges", key: "recharges", type: "money" }, { header: "Company Cost", key: "company", type: "money" },
-      { header: "Advances Issued", key: "issued", type: "money", width: 16 }, { header: "Unclassified", key: "unclassified", type: "money" },
+      { header: "Advances Issued", key: "issued", type: "money", width: 16 }, { header: "Services", key: "services", type: "money" },
+      { header: "Unclassified", key: "unclassified", type: "money" },
       { header: "Advances Settled", key: "settled", type: "money", width: 16 }, { header: "Settled Before Tracking", key: "settledBefore", type: "money", width: 18 },
       { header: "Wallet Balance", key: "balance", type: "money", width: 16 }, { header: "Advances Balance", key: "advBalance", type: "money", width: 17 },
     ]);
@@ -205,15 +210,15 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     const first = s.row + 1;
     for (const g of model.ledgerDays) {
       const r = s.row + 1; const p = r - 1;
-      s.add({ date: g.key, invoices: g.invoices, recharges: g.recharges, company: g.company, issued: g.issued, unclassified: g.unclassified, settled: g.settled, settledBefore: g.settledBefore,
-        balance: { formula: `${L("balance")}${p}+${L("recharges")}${r}-${L("company")}${r}-${L("issued")}${r}-${L("unclassified")}${r}`, result: g.balance },
+      s.add({ date: g.key, invoices: g.invoices, recharges: g.recharges, company: g.company, issued: g.issued, services: g.services, unclassified: g.unclassified, settled: g.settled, settledBefore: g.settledBefore,
+        balance: { formula: `${L("balance")}${p}+${L("recharges")}${r}-${L("company")}${r}-${L("issued")}${r}-${L("services")}${r}-${L("unclassified")}${r}`, result: g.balance },
         advBalance: { formula: `${L("advBalance")}${p}+${L("issued")}${r}-${L("settled")}${r}-${L("settledBefore")}${r}`, result: g.advBalance } });
     }
     const last = s.row;
     s.filter(last);
     const t = model.ledgerTotals;
     s.add({ invoices: sum(s, "invoices", first, last, t.invoices), recharges: sum(s, "recharges", first, last, t.recharges), company: sum(s, "company", first, last, t.company),
-      issued: sum(s, "issued", first, last, t.issued), unclassified: sum(s, "unclassified", first, last, t.unclassified), settled: sum(s, "settled", first, last, t.settled),
+      issued: sum(s, "issued", first, last, t.issued), services: sum(s, "services", first, last, t.services), unclassified: sum(s, "unclassified", first, last, t.unclassified), settled: sum(s, "settled", first, last, t.settled),
       settledBefore: sum(s, "settledBefore", first, last, t.settledBefore),
       balance: { formula: `${L("balance")}${last}`, result: ledger.closing }, advBalance: { formula: `${L("advBalance")}${last}`, result: ledger.advancesEnd } }, { bold: true, fill: TOTAL_FILL });
     s.ws.getCell(s.row, 1).value = "Total";
@@ -226,13 +231,15 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
   {
     const s = newSheet(wb, "Daily Statement", "Daily Statement", meta, [
       { header: "Date", key: "date", type: "date" }, { header: "Opening Balance", key: "opening", type: "money", width: 17 }, { header: "Recharges", key: "recharges", type: "money" },
+      { header: "Fuel", key: "fuel", type: "money" }, { header: "Services", key: "services", type: "money" },
       { header: "Total Spent", key: "spent", type: "money" }, { header: "Invoices", key: "invoices", type: "int", width: 10 }, { header: "Closing Balance", key: "closing", type: "money", width: 17 },
     ]);
     const first = s.row + 1;
-    for (const d of model.days) s.add({ date: d.date, opening: d.opening, recharges: money2(d.recharges + d.adjustments), spent: d.spent, invoices: d.invoices, closing: d.closing });
+    for (const d of model.days) s.add({ date: d.date, opening: d.opening, recharges: money2(d.recharges + d.adjustments), fuel: d.fuel, services: d.services, spent: d.spent, invoices: d.invoices, closing: d.closing });
     const last = s.row;
     s.filter(last);
     s.add({ date: "", opening: model.days[0]?.opening ?? 0, recharges: sum(s, "recharges", first, last, sumOf(model.days, d => d.recharges + d.adjustments)),
+      fuel: sum(s, "fuel", first, last, sumOf(model.days, d => d.fuel)), services: sum(s, "services", first, last, sumOf(model.days, d => d.services)),
       spent: sum(s, "spent", first, last, sumOf(model.days, d => d.spent)), invoices: sum(s, "invoices", first, last, model.days.reduce((n, d) => n + d.invoices, 0)),
       closing: model.days[model.days.length - 1]?.closing ?? 0 }, { bold: true, fill: TOTAL_FILL });
     s.ws.getCell(s.row, 1).value = "Total";
@@ -351,6 +358,34 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     s.filter(last);
     s.add({ date: "", cost: sum(s, "cost", first, last, sumOf(model.invoices)) }, { bold: true, fill: TOTAL_FILL });
     s.ws.getCell(s.row, 1).value = `Total · ${model.invoices.length} invoices`;
+  }
+
+  // 9b Service invoices (068): one row per line ---------------------------
+  {
+    const sv = model.services;
+    const s = newSheet(wb, "Service Invoices", "PetroApp Service Invoices (oil change and other services)", meta, [
+      { header: "Date", key: "date", type: "date" }, { header: "Receipt No.", key: "receipt", width: 13, type: "text" }, { header: "Vehicle", key: "plate", width: 13, type: "text" },
+      { header: "Odometer", key: "odometer", type: "int", width: 11 }, { header: "Service", key: "type", width: 12 }, { header: "Provider", key: "provider", width: 24 },
+      { header: "City", key: "city", width: 10 }, { header: "Project", key: "project", width: 10 }, { header: "Card", key: "card", width: 12 },
+      { header: "Line", key: "line", width: 32 }, { header: "Qty", key: "qty", width: 7 },
+      { header: "Before VAT", key: "before", type: "money" }, { header: "VAT", key: "vat", type: "money" }, { header: "Total", key: "total", type: "money" },
+    ]);
+    const first = s.row + 1;
+    for (const x of sv.list.slice().reverse()) for (const l of x.lines) {
+      s.add({ date: x.date, receipt: x.receipt, plate: x.plate, odometer: x.odometer, type: x.type === "oil_change" ? "Oil change" : "Other", provider: x.providerName || "",
+        city: x.city || "", project: x.project, card: x.card || "", line: l.description, qty: l.quantity, before: l.before_vat, vat: l.vat, total: l.total });
+    }
+    const last = s.row;
+    s.filter(last);
+    s.add({ before: sum(s, "before", first, last, sv.subtotal), vat: sum(s, "vat", first, last, sv.vat), total: sum(s, "total", first, last, sv.total) }, { bold: true, fill: TOTAL_FILL });
+    s.ws.getCell(s.row, 1).value = `Total · ${sv.count} service invoices`;
+    if (!sv.count) s.add({ provider: "No service invoices in this period." });
+    s.row += 1;
+    for (const [title, rows] of [["By project", sv.projects], ["By card", sv.cards]]) {
+      s.add({ provider: title }, { bold: true });
+      for (const r of rows) s.add({ provider: r.key || "(no card)", qty: r.count, total: r.total });
+    }
+    for (const c of ["before", "vat", "total"]) s.ws.getColumn(s.cols.findIndex(k => k.key === c) + 1).numFmt = "#,##0.000;[Red]-#,##0.000";
   }
 
   // 10 Reconciliation checks ----------------------------------------------

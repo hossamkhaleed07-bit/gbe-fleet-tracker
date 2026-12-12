@@ -10,7 +10,7 @@ import { ChevronDown, CircleCheck, FileSpreadsheet, TriangleAlert } from "lucide
 import { useLang } from "../../contexts/LanguageContext";
 import { fmtDate, fmtMoney, fmtMonth } from "../../lib/petroWallet";
 import {
-  LEDGER_GROUPINGS, accountingView, companyCostView, groupDetail, groupLedger, groupTotals, settlementsView, walletLedger,
+  LEDGER_GROUPINGS, accountingView, companyCostView, groupDetail, groupLedger, groupTotals, servicesView, settlementsView, walletLedger,
 } from "../../lib/petroWalletData";
 import { DetailHead, Empty, Person, WaitForInvoices, rowLink, useWallet, useWorkbookExport } from "./shared";
 
@@ -48,7 +48,12 @@ function GroupDetail({ g, by }) {
       </div>
       <div>
         <h5>{t("petroWallet.pg.acc.detail.company")}</h5>
-        {!c.count ? <p className="muted">{t("petroWallet.pg.acc.detail.none")}</p> : (
+        {d.services.length > 0 && (
+          <ul>{d.services.map(r => (
+            <li key={r.key}><span>{t("petroWallet.svc.services")} <span dir="ltr">{r.ref}</span></span><span className="pw-age" dir="ltr">{r.plate}</span><b>{fmtMoney(r.amount)}</b></li>
+          ))}</ul>
+        )}
+        {!c.count ? (!d.services.length && <p className="muted">{t("petroWallet.pg.acc.detail.none")}</p>) : (
           <ul>
             {[...c.projects, ...c.other].map(p => <li key={`p${p.branch}`}><span>{p.branch || t("petroWallet.pg.cost.emptyBranch")}</span><span className="pw-age">{t("petroWallet.pg.inv.count", { n: p.count })}</span><b>{fmtMoney(p.total)}</b></li>)}
             {c.cards.map(k => (
@@ -89,7 +94,7 @@ function GroupDetail({ g, by }) {
 export default function PetroWalletAccounting() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
-  const { all, statement, summary: s, range, link } = useWallet();
+  const { all, statement, summary: s, range, link, services } = useWallet();
   const xl = useWorkbookExport();
   const [by, setBy] = useState("day");
   const [open, setOpen] = useState(() => new Set());
@@ -116,11 +121,14 @@ export default function PetroWalletAccounting() {
   const pickBy = (k) => { setBy(k); setOpen(new Set()); };
   const byLabel = { day: t("petroWallet.pg.acc.by.day"), week: t("petroWallet.pg.acc.by.week"), month: t("petroWallet.pg.acc.by.month") };
   const hasUnclassified = tot.unclassified !== 0;
-  const cols = hasUnclassified ? 8 : 7;
+  const hasServices = tot.services !== 0 || sp.services !== 0;
+  const svc = servicesView(services || [], range.from, range.to);
+  const cols = 7 + (hasUnclassified ? 1 : 0) + (hasServices ? 1 : 0);
 
   const journal = [
     { key: "rech", what: t("petroWallet.pg.acc.jr.recharge"), dr: t("petroWallet.pg.acc.acct.wallet"), cr: t("petroWallet.pg.acc.acct.bank"), amount: w.recharges },
     { key: "fuel", what: t("petroWallet.pg.acc.jr.company"), dr: t("petroWallet.pg.acc.acct.fuel"), cr: t("petroWallet.pg.acc.acct.wallet"), amount: sp.company },
+    { key: "svc", what: t("petroWallet.svc.jrService"), dr: t("petroWallet.svc.jrAccount"), cr: t("petroWallet.pg.acc.acct.wallet"), amount: sp.services },
     { key: "adv", what: t("petroWallet.pg.acc.jr.advance"), dr: t("petroWallet.pg.acc.acct.receivable"), cr: t("petroWallet.pg.acc.acct.wallet"), amount: sp.issued },
     { key: "set", what: t("petroWallet.pg.acc.jr.settled"), dr: t("petroWallet.pg.acc.acct.bankOrSalary"), cr: t("petroWallet.pg.acc.acct.receivable"), amount: ad.settled },
   ];
@@ -132,7 +140,7 @@ export default function PetroWalletAccounting() {
       {/* 1. the three equations */}
       <section className="pw-eq-row">
         <EqChip title={t("petroWallet.pg.acc.eq1")} ok={w.ok} diff={w.calc - w.closing} parts={<>{m(w.opening)} + {m(w.recharges)} − {m(w.spent)} = <b>{m(w.closing)}</b></>} />
-        <EqChip title={t("petroWallet.pg.acc.eq2")} ok={sp.ok} diff={sp.total - sp.sum} parts={<>{m(sp.total)} = {m(sp.company)} + {m(sp.issued)}</>} />
+        <EqChip title={t("petroWallet.pg.acc.eq2")} ok={sp.ok} diff={sp.total - sp.sum} parts={<>{m(sp.total)} = {m(sp.company)} + {m(sp.issued)}{hasServices ? <> + {m(sp.services)}</> : null}</>} />
         <EqChip title={t("petroWallet.pg.acc.eq3")} ok={ad.ok} diff={ad.calc - ad.end}
           parts={<>{m(ad.start)} + {m(ad.issued)} − {m(ad.settled)}{ad.settledBefore ? <> − {m(ad.settledBefore)}*</> : null} = <b>{m(ad.end)}</b></>} />
       </section>
@@ -153,6 +161,7 @@ export default function PetroWalletAccounting() {
               <td className="pw-nowrap muted">{t("petroWallet.pg.acc.in")}</td><td className="num-cell pw-green">{m(w.recharges)}</td></tr>
             <tr><td><span className="pw-dir out">−</span>{t("petroWallet.pg.acc.company")}</td><td className="pw-nowrap muted">{t("petroWallet.pg.acc.out")}</td><td className="num-cell">{m(sp.company)}</td></tr>
             <tr><td><span className="pw-dir out">−</span>{t("petroWallet.pg.acc.newAdvances")}</td><td className="pw-nowrap muted">{t("petroWallet.pg.acc.out")}</td><td className="num-cell">{m(sp.issued)}</td></tr>
+            <tr><td><span className="pw-dir out">−</span>{t("petroWallet.svc.services")}<span className="pw-age">{t("petroWallet.svc.count", { n: sp.serviceCount })}</span></td><td className="pw-nowrap muted">{t("petroWallet.pg.acc.out")}</td><td className="num-cell">{m(sp.services)}</td></tr>
             {hasUnclassified && <tr><td><span className="pw-dir out">−</span>{t("petroWallet.pg.acc.unclassified")}</td><td className="pw-nowrap muted">{t("petroWallet.pg.acc.out")}</td><td className="num-cell">{m(sp.unclassified)}</td></tr>}
             <tr className="pw-sum-row"><td>{t("petroWallet.pg.acc.closingBalance")}</td><td /><td className={"num-cell" + (w.closing < 0 ? " neg" : "")}><b>{m(w.closing)}</b></td></tr>
           </tbody>
@@ -180,6 +189,7 @@ export default function PetroWalletAccounting() {
                 <th className="num-cell">{t("petroWallet.pg.acc.recharges")}</th>
                 <th className="num-cell">{t("petroWallet.pg.acc.company")}</th>
                 <th className="num-cell">{t("petroWallet.pg.acc.issued")}</th>
+                {hasServices && <th className="num-cell">{t("petroWallet.svc.services")}</th>}
                 {hasUnclassified && <th className="num-cell">{t("petroWallet.pg.acc.unclassified")}</th>}
                 <th className="num-cell">{t("petroWallet.pg.acc.settled")}</th>
                 <th className="num-cell">{t("petroWallet.pg.acc.balance")}</th>
@@ -199,6 +209,7 @@ export default function PetroWalletAccounting() {
                         <td className="num-cell pw-green"><Amt v={g.recharges} /></td>
                         <td className="num-cell"><Amt v={g.company} /></td>
                         <td className="num-cell"><Amt v={g.issued} /></td>
+                        {hasServices && <td className="num-cell"><Amt v={g.services} /></td>}
                         {hasUnclassified && <td className="num-cell"><Amt v={g.unclassified} /></td>}
                         <td className="num-cell">
                           <Amt v={g.settled} />
@@ -217,6 +228,7 @@ export default function PetroWalletAccounting() {
                 <td className="num-cell">{m(tot.recharges)}</td>
                 <td className="num-cell">{m(tot.company)}</td>
                 <td className="num-cell">{m(tot.issued)}</td>
+                {hasServices && <td className="num-cell">{m(tot.services)}</td>}
                 {hasUnclassified && <td className="num-cell">{m(tot.unclassified)}</td>}
                 <td className="num-cell">{m(tot.settled)}{tot.settledBefore > 0 && <span className="pw-age">{t("petroWallet.pg.acc.plusBefore", { amount: m(tot.settledBefore) })}</span>}</td>
                 <td className="num-cell">{m(ledger.closing)}</td>
@@ -275,6 +287,26 @@ export default function PetroWalletAccounting() {
           <span><bdi dir="ltr">{m(cost.projectTotal + cost.otherTotal)} + {m(cost.cardTotals.total)} = <b>{m(sp.company)}</b></bdi> {t("petroWallet.pg.acc.costCheck")}</span>
         </section>
       </details>
+
+      {svc.count > 0 && (
+        <details className="pw-card pw-fold">
+          <summary><span><b>{t("petroWallet.svc.accTitle")}</b><small>{t("petroWallet.svc.accSub")}</small></span>
+            <span className="pw-chip">{m(svc.total)}</span><ChevronDown size={16} className="pw-chev" /></summary>
+          <div className="pw-fold-grid">
+            {[["projects", t("petroWallet.svc.byProject")], ["cards", t("petroWallet.svc.byCard")]].map(([k, title]) => (
+              <div key={k}>
+                <h4>{title}</h4>
+                <table className="pw-table">
+                  <tbody>{svc[k].map(r => <tr key={r.key || "_"}><td>{r.key ? <b>{r.key}</b> : <span className="muted">{t("petroWallet.svc.noCard")}</span>}</td>
+                    <td className="num-cell">{r.count}</td><td className="num-cell">{m(r.total)}</td></tr>)}</tbody>
+                  <tfoot><tr><td colSpan={2}>{t("petroWallet.pg.total")}</td><td className="num-cell">{m(svc.total)}</td></tr></tfoot>
+                </table>
+              </div>
+            ))}
+          </div>
+          <p className="wlt-note"><button type="button" className="pw-link" onClick={() => navigate(link("services"))}>{t("petroWallet.svc.main.toServices", { n: svc.count })}</button></p>
+        </details>
+      )}
 
       {before.rows.length > 0 && (
         <details className="pw-card pw-fold">
