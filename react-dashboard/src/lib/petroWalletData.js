@@ -250,6 +250,57 @@ export function costView(list) {
 }
 const cardNumber = (c) => Number(String(c).replace(/\D+/g, "")) || 0;
 
+// Projects and cards on ONE table: one row per branch (projects by fuel total, cards by
+// number, then other), with fuel split by who pays and by every use type in the range, and
+// the service invoices by their project.  Cost to company = company cost + services.
+// Branches are matched without case, like Excel's SUMIFS.  services: servicesView().list.
+const GROUP_ORDER = { project: 0, card: 1, other: 2 };
+export function costTable(list, services = []) {
+  const rows = new Map();
+  const rowOf = (branch, cls) => {
+    const k = String(branch || "").toLowerCase();
+    if (!rows.has(k)) rows.set(k, { key: k, group: cls, branch: branch || "", inv: [], svc: [] });
+    return rows.get(k);
+  };
+  for (const i of list) rowOf(i.branch, i.cls).inv.push(i);
+  for (const s of services) rowOf(branchLabel(s.project), branchClass(s.project)).svc.push(s);
+  const useTotals = new Map();
+  for (const i of list) {
+    const u = i.useType || "";
+    const t = useTotals.get(u) || { useType: u, total: 0, inProjects: 0 };
+    t.total += cents(i.cost); if (i.cls === "project") t.inProjects += cents(i.cost);
+    useTotals.set(u, t);
+  }
+  // use types mostly fuelled by projects first, then the cards' (SUP Use, DA Use); bigger first
+  const useTypes = [...useTotals.values()].sort((a, b) => (b.inProjects * 2 > b.total) - (a.inProjects * 2 > a.total) || b.total - a.total || a.useType.localeCompare(b.useType))
+    .map(u => u.useType);
+  const out = [...rows.values()].map(r => {
+    const s = sums(r.inv);
+    const uses = {};
+    for (const u of useTypes) uses[u] = sumOf(r.inv.filter(i => (i.useType || "") === u));
+    const servicesTotal = sumOf(r.svc, (x) => x.total);
+    return { key: r.key, group: r.group, branch: r.branch, count: s.count, total: s.total, company: s.company, advances: s.advances, unclassified: s.unclassified,
+      uses, services: servicesTotal, serviceCount: r.svc.length, costToCompany: (cents(s.company) + cents(servicesTotal)) / 1000 };
+  }).sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group]
+    || (a.group === "card" ? cardNumber(a.branch) - cardNumber(b.branch) : b.total - a.total || b.costToCompany - a.costToCompany)
+    || a.branch.localeCompare(b.branch));
+  const add = (l) => {
+    const t = { count: l.reduce((n, r) => n + r.count, 0), uses: {} };
+    for (const k of ["total", "company", "advances", "unclassified", "services", "costToCompany"]) t[k] = sumOf(l, (r) => r[k]);
+    for (const u of useTypes) t.uses[u] = sumOf(l, (r) => r.uses[u]);
+    return t;
+  };
+  const total = add(out);
+  for (const r of out) r.share = total.costToCompany ? r.costToCompany / total.costToCompany : 0;
+  const groups = ["project", "card", "other"].map(g => ({ group: g, ...add(out.filter(r => r.group === g)) })).filter(g => out.some(r => r.group === g.group));
+  for (const g of groups) g.share = total.costToCompany ? g.costToCompany / total.costToCompany : 0;
+  const ok = {
+    company: cents(total.company) + cents(total.advances) + cents(total.unclassified) === cents(total.total),
+    uses: useTypes.reduce((n, u) => n + cents(total.uses[u]), 0) === cents(total.total),
+  };
+  return { rows: out, useTypes, groups, total, ok };
+}
+
 // One card, per person: the supervisor (SUP Use), each driver (DA Use, by NID), one row
 // for DA Use with no NID yet (waiting for the supervisor), and one row per other use type.
 const ORDER = { person: 0, noNid: 1, use: 2 };

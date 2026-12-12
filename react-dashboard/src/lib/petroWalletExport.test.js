@@ -2,8 +2,9 @@
 // like the real wallet, and every total in the workbook equals the page's.
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
-import { accountingView, advancesAging, advancesOpenOn, companyCostView, groupDetail, groupLedger, groupTotals, prepareInvoices, walletLedger, weekStart } from "./petroWalletData";
-import { buildWalletWorkbook, exportFileName, nidText, walletExportModel } from "./petroWalletExport";
+import { accountingView, advancesAging, advancesOpenOn, companyCostView, groupDetail, groupLedger, groupTotals, prepareInvoices, prepareServices, walletLedger, weekStart } from "./petroWalletData";
+import { OK, buildWalletWorkbook, exportFileName, nidText, walletExportModel } from "./petroWalletExport";
+import { recalc, sameValue } from "./xlsxRecalc";
 
 // Fake invoices (made-up NIDs), like fuel_invoice_records.
 const RAW = [
@@ -115,78 +116,6 @@ describe("ledger, company cost, aging", () => {
   });
 });
 
-describe("the workbook", () => {
-  const range = { from: "2026-12-01", to: "2026-12-15" };
-  const checks = [{ id: 1, checked_on: "2026-12-04", app_balance: "1290", system_balance: "1283.3", difference: "6.7" }, { id: 2, checked_on: "2026-11-20", app_balance: "1", system_balance: "1", difference: "0" }];
-  const model = walletExportModel({ all: ALL, statement: STATEMENT, entries: ENTRIES, checks, summary: SUMMARY, range });
-  const wb = buildWalletWorkbook(ExcelJS, model, { by: "someone@example.com", at: "2026-12-06 10:00", isAdmin: false });
-  const cell = (sheet, label, col = 2) => {
-    const ws = wb.getWorksheet(sheet);
-    let found = null;
-    ws.eachRow((row) => { if (!found && row.getCell(1).value === label) found = row.getCell(col).value; });
-    return found;
-  };
-  const val = (v) => (v && typeof v === "object" && "result" in v ? v.result : v);
-
-  it("twelve English sheets, the file name, a title block and frozen header", () => {
-    expect(wb.worksheets.map(w => w.name)).toEqual(["Summary", "Ledger", "Ledger Summary", "Daily Statement", "Recharges", "Cost by Project", "Cost by Card", "Advances Aging", "Settlements", "Invoices", "Service Invoices", "Reconciliation"]);
-    expect(exportFileName(range.from, range.to)).toBe("GBE_PetroApp_Wallet_2026-12-01_to_2026-12-15.xlsx");
-    for (const ws of wb.worksheets) {
-      expect(ws.getCell("A1").value).toBe("GBE Logistics");
-      expect(ws.getCell("A3").value).toBe("Period: 2026-12-01 to 2026-12-15");
-      expect(ws.getCell("A4").value).toBe("Exported: 2026-12-06 10:00 by someone@example.com");
-      expect(ws.views[0]).toMatchObject({ state: "frozen", ySplit: 6 });
-    }
-  });
-
-  it("summary: the three checks match and the figures equal the page's", () => {
-    const acc = model.acc;
-    expect(val(cell("Summary", "Opening Balance"))).toBe(acc.wallet.opening);
-    expect(val(cell("Summary", "Closing Balance (wallet statement)"))).toBe(acc.wallet.closing);
-    expect(val(cell("Summary", "Company Cost"))).toBe(acc.spent.company);
-    expect(val(cell("Summary", "Advances Settled"))).toBe(40);
-    expect(val(cell("Summary", "Settled Before Tracking Started (own group)"))).toBe(35);
-    const checksCells = [];
-    wb.getWorksheet("Summary").eachRow((row) => { if (row.getCell(1).value === "Check") checksCells.push(row.getCell(2).value); });
-    expect(checksCells).toHaveLength(3);
-    for (const c of checksCells) { expect(c.formula).toMatch(/^IF\(ROUND\(/); expect(c.result).toBe("Matches ✓"); }
-  });
-
-  it("totals are SUM formulas whose values equal the page's totals", () => {
-    const inv = cell("Invoices", "Total · 2 invoices", 16);
-    expect(inv.formula).toMatch(/^SUM\(P7:P8\)$/);
-    expect(inv.result).toBe(69.4);
-    const ws = wb.getWorksheet("Ledger");
-    let total = null;
-    ws.eachRow((row) => { if (row.getCell(2).value === "Total (wallet)") total = row; });
-    expect(val(total.getCell(8).value)).toBe(model.ledger.debit);
-    expect(val(total.getCell(9).value)).toBe(model.ledger.credit);
-    expect(model.ledger.closing).toBe(model.acc.wallet.closing);
-    let grand = null;
-    wb.getWorksheet("Recharges").eachRow((row) => { if (row.getCell(2).value === "Grand Total") grand = row.getCell(5).value; });
-    expect(grand).toMatchObject({ formula: expect.stringMatching(/^SUBTOTAL\(9,/), result: 300.5 });
-    let settled = null;
-    wb.getWorksheet("Settlements").eachRow((row) => { if (row.getCell(1).value === "Advances Settled (period total)") settled = row.getCell(6).value; });
-    expect(settled.result).toBe(model.acc.advances.settled);
-  });
-
-  it("NIDs are text, last 4 only; only the period's checks; the file opens again", async () => {
-    let nid = null;
-    wb.getWorksheet("Advances Aging").eachRow((row, n) => { if (n > 6 && !nid && row.getCell(2).value) nid = row.getCell(2); });
-    expect(nid.value).toMatch(/^••••\d{4}$/);
-    expect(nid.numFmt).toBe("@");
-    expect(wb.getWorksheet("Reconciliation").getCell("D7").value).toBe(6.7);
-    expect(wb.getWorksheet("Reconciliation").getCell("A8").value).toBeNull();
-    const again = new ExcelJS.Workbook();
-    await again.xlsx.load(await wb.xlsx.writeBuffer());
-    let opening = null;
-    again.getWorksheet("Summary").eachRow((row) => { if (row.getCell(1).value === "Opening Balance") opening = row.getCell(2); });
-    expect(opening.numFmt).toBe("#,##0.00;[Red]-#,##0.00");
-    expect(opening.value).toBe(1052.2);
-    expect(again.getWorksheet("Ledger").autoFilter).toBeTruthy();
-  });
-});
-
 describe("ledger grouped by day, week, month", () => {
   const dec = accountingView({ all: ALL, statement: STATEMENT, from: "2026-11-01", to: "2026-12-15", loadedTo: "2026-12-05" });
   const l = walletLedger({ all: ALL, statement: STATEMENT, from: "2026-11-01", to: "2026-12-15", opening: dec.wallet.opening, advancesStart: dec.advances.start });
@@ -214,30 +143,168 @@ describe("ledger grouped by day, week, month", () => {
   });
 });
 
-describe("Ledger Summary sheet", () => {
-  const range = { from: "2026-11-01", to: "2026-12-15" };
-  const model = walletExportModel({ all: ALL, statement: STATEMENT, entries: ENTRIES, checks: [], summary: SUMMARY, range });
-  const wb = buildWalletWorkbook(ExcelJS, model, { by: "x", at: "now" });
-  const ws = wb.getWorksheet("Ledger Summary");
-  let total = null; const days = [];
-  ws.eachRow((row, n) => { if (row.getCell(1).value === "Total") total = row; else if (n > 7 && row.getCell(1).value instanceof Date) days.push(row); });
-  const val = (v) => (v && typeof v === "object" && "result" in v ? v.result : v);
-  it("one row per day; totals are SUMs equal to the page's day grouping", () => {
-    const page = groupTotals(groupLedger(model.ledger, "day"));
-    expect(days).toHaveLength(groupLedger(model.ledger, "day").length);
-    expect(total.getCell(3).value).toMatchObject({ formula: expect.stringMatching(/^SUM\(C8:C\d+\)$/), result: page.recharges });
-    expect(val(total.getCell(4).value)).toBe(page.company);
-    expect(val(total.getCell(5).value)).toBe(page.issued);
-    expect(total.getCell(6).value).toMatchObject({ formula: expect.stringMatching(/^SUM\(F8:F\d+\)$/) }); // services: none in this data
-    expect(page.services).toBe(0);
-    expect(val(total.getCell(8).value)).toBe(page.settled);
-    expect(val(total.getCell(9).value)).toBe(page.settledBefore);
-    expect(val(total.getCell(10).value)).toBe(model.acc.wallet.closing);
-    expect(val(total.getCell(11).value)).toBe(model.acc.advances.end);
+
+// ---------------------------------------------------------------------------
+// The workbook: data sheets + formulas.  Recalculated here with a small formula engine, so
+// every formula must give the value cached next to it and every Check must say OK.
+// ---------------------------------------------------------------------------
+const SERVICE = prepareServices([{ id: "s1", invoice_date: "2026-12-03", receipt_number: "317652", vehicle_plate: "DXA-3502", odometer: 355069, provider_name: "Ultra", provider_city: "Taif",
+  service_type: "oil_change", project: "ADM", card: null, subtotal: 211.94, vat: 31.791, total: 243.731, created_by_email: "a@x" }], [
+  { invoice_id: "s1", line_no: 1, description: "Shell Rimula 15W40", quantity: 9, before_vat: 121.14, vat: 18.171, total: 139.311 },
+  { invoice_id: "s1", line_no: 2, description: "Service fee", quantity: 1, before_vat: 19.8, vat: 2.97, total: 22.77 },
+  { invoice_id: "s1", line_no: 3, description: "Oil filter", quantity: 1, before_vat: 71, vat: 10.65, total: 81.65 },
+]);
+// December: a fee entered by mistake, its reversal and the service invoice; one unclassified invoice.
+const RAW_DEC = [...RAW, { id: 13, entry_date: "2026-12-03", cost: 15.5, status: "Rejected?", use_type: "GBE Vehicle", branch: "G B E-2", invoice_number: "INV-13" }];
+const ALL_DEC = prepareInvoices(RAW_DEC, HISTORY);
+const ENTRIES_DEC = [...ENTRIES,
+  { id: "fee", entry_type: "adjustment", amount: "-243.73", entry_date: "2026-12-03", note: "PetroApp fee", created_at: "3" },
+  { id: "rev", entry_type: "adjustment", amount: "243.73", entry_date: "2026-12-03", note: "Entered as fee by mistake, recorded as service invoice 317652", created_at: "4" },
+];
+function statementWithServices(entries, invoices, services) {
+  const rows = statementOf(entries, invoices);
+  for (const s of services) rows.push({ row_date: s.date, row_kind: "services", entry_id: s.id, request_number: s.receipt, payment_reference: s.plate, method: s.type, note: s.providerName, money_in: 0, money_out: s.total });
+  const rank = { opening_balance: 0, recharge: 1, adjustment: 1, invoices: 2, services: 3 };
+  rows.sort((a, b) => a.row_date.localeCompare(b.row_date) || rank[a.row_kind] - rank[b.row_kind]);
+  let bal = 0;
+  for (const r of rows) { bal += Math.round(r.money_in * 1000) - Math.round(r.money_out * 1000); r.running_balance = bal / 1000; }
+  return rows;
+}
+const STATEMENT_DEC = statementWithServices(ENTRIES_DEC, ALL_DEC, SERVICE);
+const DEC = { from: "2026-12-01", to: "2026-12-15" };
+
+function decWorkbook({ checks } = {}) {
+  const base = walletExportModel({ all: ALL_DEC, statement: STATEMENT_DEC, entries: ENTRIES_DEC, checks: [], summary: SUMMARY, range: DEC, services: SERVICE });
+  // PetroApp's balance on 3 Dec: the wallet's closing that day, 0.003 off (opening rounding)
+  const day3 = base.days.find(d => d.date === "2026-12-03");
+  const list = checks ?? [{ id: 1, checked_on: "2026-12-03", app_balance: String(day3.closing + 0.003), system_balance: String(day3.closing), difference: "0.003", created_at: "1" }];
+  const model = walletExportModel({ all: ALL_DEC, statement: STATEMENT_DEC, entries: ENTRIES_DEC, checks: list, summary: SUMMARY, range: DEC, services: SERVICE });
+  return { model, wb: buildWalletWorkbook(ExcelJS, model, { by: "someone@example.com", at: "2026-12-06 10:00", isAdmin: false }) };
+}
+const column = (ws, header) => { let n = 0; ws.getRow(6).eachCell((c, i) => { if (c.value === header) n = i; }); return n; };
+const rowWhere = (ws, col, text) => { let found = null; ws.eachRow((row, r) => { if (!found && row.getCell(col).value === text) found = r; }); return found; };
+
+describe("the workbook: data sheets, everything else formulas", () => {
+  const { model, wb } = decWorkbook();
+  const calc = recalc(wb);
+
+  it("twelve English sheets, the file name, a title block and frozen header", () => {
+    expect(wb.worksheets.map(w => w.name)).toEqual(["Summary", "Ledger", "Ledger Summary", "Daily Statement", "Recharges", "Cost by Project and Card", "Advances", "Advances Aging",
+      "Settlements", "Invoices", "Service Invoices", "Reconciliation"]);
+    expect(exportFileName(DEC.from, DEC.to)).toBe("GBE_PetroApp_Wallet_2026-12-01_to_2026-12-15.xlsx");
+    for (const ws of wb.worksheets) {
+      expect(ws.getCell("A1").value).toBe("GBE Logistics");
+      expect(ws.getCell("A3").value).toBe("Period: 2026-12-01 to 2026-12-15");
+      expect(ws.views[0]).toMatchObject({ state: "frozen", ySplit: 6 });
+    }
   });
-  it("balances are running formulas from the opening row", () => {
-    expect(ws.getCell("J7").value).toBe(model.acc.wallet.opening);
-    expect(ws.getCell("J8").value.formula).toBe("J7+C8-D8-E8-F8-G8");
-    expect(ws.getCell("K8").value.formula).toBe("K7+E8-H8-I8");
+
+  it("every formula recalculates to the value cached next to it", () => {
+    expect(calc.formulas.length).toBeGreaterThan(100);
+    const wrong = calc.formulas.filter(x => !sameValue(x.cached, x.value)).map(x => `${x.sheet}!${x.address} ${x.formula} cached ${x.cached} got ${x.value}`);
+    expect(wrong).toEqual([]);
+  });
+
+  it("every Check says OK, and no day says CHECK THIS DAY", () => {
+    const checks = calc.formulas.filter(x => x.formula.includes('"Off by "'));
+    expect(checks.length).toBeGreaterThanOrEqual(12);
+    expect(checks.filter(x => x.value !== OK).map(x => `${x.sheet}!${x.address} = ${x.value}`)).toEqual([]);
+    const status = calc.formulas.filter(x => x.formula.includes("CHECK THIS DAY"));
+    expect(status.map(x => x.value).filter(Boolean)).toEqual([OK]); // one PetroApp balance, 3 Dec
+  });
+
+  it("Ledger: wallet only, In/Out signed, day order, running balance; closing = Summary closing", () => {
+    const ws = wb.getWorksheet("Ledger");
+    const types = []; ws.eachRow((row, r) => { if (r > 6) types.push(row.getCell(2).value); });
+    expect(types).not.toContain("Advance Settled");
+    expect(types.join("|")).not.toMatch(/Settled/);
+    expect(ws.getRow(6).values.slice(1)).toEqual(["Date", "Type", "Reference", "Branch", "Group", "Person", "NID", "Use Type", "In (+)", "Out (−)", "Balance"]);
+    // 3 Dec: fee (Out), reversal (In), then fuel, then the service invoice
+    const dec3 = []; ws.eachRow((row, r) => { const d = row.getCell(1).value; if (r > 7 && d instanceof Date && d.toISOString().startsWith("2026-12-03")) dec3.push([row.getCell(2).value, row.getCell(9).value, row.getCell(10).value]); });
+    expect(dec3).toEqual([["Adjustment", null, 243.73], ["Adjustment", 243.73, null], ["Company cost", null, 44.4], ["Unclassified", null, 15.5], ["Service invoice", null, 243.731]]);
+    expect(ws.getCell("K7").font.color.argb).toBe("FF1F4FB4"); // the opening balance is an input
+    expect(ws.getCell("K7").note).toMatch(/Input/);
+    const last = rowWhere(ws, 2, "Total") - 1;
+    const closing = calc.get("Ledger", `K${last}`);
+    expect(closing).toBeCloseTo(model.acc.wallet.closing, 3);
+    const s = wb.getWorksheet("Summary");
+    expect(calc.get("Summary", `B${rowWhere(s, 1, "Closing balance 2026-12-15 (calculated)")}`)).toBeCloseTo(closing, 3);
+  });
+
+  it("Cost by Project and Card: one table, one column per use type, totals = Invoices totals", () => {
+    const ws = wb.getWorksheet("Cost by Project and Card");
+    const heads = ws.getRow(6).values.slice(1);
+    expect(heads).not.toContain("Other Use");
+    expect(heads.slice(0, 7)).toEqual(["Group", "Branch", "Invoices", "Fuel total", "Company cost", "Advances issued", "Unclassified"]);
+    expect(heads.slice(-3)).toEqual(["Services", "Cost to company", "Share of cost"]);
+    for (const u of ["ADM use", "DA Use", "GBE Vehicle"]) expect(heads).toContain(u);
+    const branches = []; ws.eachRow((row, r) => { if (r > 6 && ["Project", "Card", "Other"].includes(row.getCell(1).value) && !String(row.getCell(2).value).startsWith("Subtotal")) branches.push(row.getCell(2).value); });
+    expect(branches).toEqual(["ADM", "GBE-CRD-23", "G B E-2"]); // projects, cards by number, other
+    const total = rowWhere(ws, 1, "Total");
+    const inv = wb.getWorksheet("Invoices"); const invTotal = rowWhere(inv, 1, "Total");
+    expect(calc.get("Cost by Project and Card", `D${total}`)).toBeCloseTo(calc.get("Invoices", `Q${invTotal}`), 3);
+    expect(calc.get("Cost by Project and Card", `C${total}`)).toBe(calc.get("Invoices", `B${invTotal}`));
+    const svcCol = column(ws, "Services");
+    expect(calc.get("Cost by Project and Card", `${ws.getRow(total).getCell(svcCol).address}`)).toBeCloseTo(243.731, 3);
+    const adm = rowWhere(ws, 2, "ADM");
+    expect(calc.get("Cost by Project and Card", ws.getRow(adm).getCell(column(ws, "Cost to company")).address)).toBeCloseTo(44.4 + 243.731, 3);
+  });
+
+  it("Settlements: one row per invoice, two groups with SUBTOTALs; Advances closes on Advances Aging", () => {
+    const ws = wb.getWorksheet("Settlements");
+    const invs = []; ws.eachRow((row, r) => { if (r > 6 && (row.getCell(2).value === "Yes" || row.getCell(2).value === "No")) invs.push([row.getCell(2).value, row.getCell(8).value]); });
+    expect(invs).toEqual([["No", 40], ["Yes", 35]]);
+    const subs = calc.formulas.filter(x => x.sheet === "Settlements" && x.formula.startsWith("SUBTOTAL(9,")).map(x => x.value);
+    expect(subs).toEqual([40, 35, 75]);
+    const a = wb.getWorksheet("Advances");
+    expect(calc.get("Advances", `B${rowWhere(a, 1, "Advances at end (calculated)")}`)).toBeCloseTo(model.acc.advances.end, 3);
+  });
+
+  it("Daily Statement: opening = previous closing; PetroApp closing from Reconciliation, else a yellow input", () => {
+    const ws = wb.getWorksheet("Daily Statement");
+    expect(ws.getCell("B8").value.formula).toBe("I7");
+    let row3 = null; ws.eachRow((row, r) => { const d = row.getCell(1).value; if (d instanceof Date && d.toISOString().startsWith("2026-12-03")) row3 = r; });
+    expect(ws.getCell(`J${row3}`).value.formula).toBe("Reconciliation!B7");
+    expect(calc.get("Daily Statement", `K${row3}`)).toBeCloseTo(-0.003, 3);
+    expect(ws.getCell(`J${row3 + 1}`).fill.fgColor.argb).toBe("FFFFF4C2");
+  });
+
+  it("Recharges: the period opening, recharges and adjustments with reasons, each with SUBTOTAL", () => {
+    const ws = wb.getWorksheet("Recharges");
+    const texts = []; ws.eachRow((row, r) => { if (r > 6) texts.push(row.getCell(5).value); });
+    expect(texts).toContain("PetroApp fee");
+    expect(texts).toContain("Entered as fee by mistake, recorded as service invoice 317652");
+    expect(texts.join("|")).not.toMatch(/Opening Balance$/);
+    const subs = calc.formulas.filter(x => x.sheet === "Recharges" && x.formula.startsWith("SUBTOTAL(9,")).map(x => x.value);
+    expect(subs[0]).toBe(300.5); expect(subs[1]).toBeCloseTo(0, 3); expect(subs[2]).toBe(300.5);
+  });
+
+  it("money has 3 decimals; NIDs are text, last 4 only; the file opens again and recalculates the same", async () => {
+    const opening = wb.getWorksheet("Ledger").getCell("K7");
+    expect(opening.numFmt).toBe("#,##0.000;[Red]-#,##0.000");
+    let nid = null;
+    wb.getWorksheet("Advances Aging").eachRow((row, n) => { if (n > 6 && !nid && row.getCell(2).value) nid = row.getCell(2); });
+    expect(nid.value).toMatch(/^••••\d{4}$/);
+    const again = new ExcelJS.Workbook();
+    await again.xlsx.load(await wb.xlsx.writeBuffer());
+    const re = recalc(again);
+    expect(re.formulas.length).toBe(calc.formulas.length);
+    const before = new Map(calc.formulas.map(x => [`${x.sheet}!${x.address}`, x.value]));
+    expect(re.formulas.filter(x => !sameValue(before.get(`${x.sheet}!${x.address}`), x.value)).map(x => `${x.sheet}!${x.address}`)).toEqual([]);
+  });
+
+  it("a PetroApp balance that moves shows CHECK THIS DAY and the Summary check is Off", () => {
+    const day3 = model.days.find(d => d.date === "2026-12-03");
+    const day5 = model.days.find(d => d.date === "2026-12-05");
+    const { wb: wb2 } = decWorkbook({ checks: [
+      { id: 1, checked_on: "2026-12-03", app_balance: String(day3.closing), system_balance: "0", difference: "0", created_at: "1" },
+      { id: 2, checked_on: "2026-12-05", app_balance: String(day5.closing - 10), system_balance: "0", difference: "0", created_at: "2" },
+    ] });
+    const c2 = recalc(wb2);
+    expect(c2.formulas.filter(x => !sameValue(x.cached, x.value))).toEqual([]);
+    expect(c2.formulas.filter(x => x.formula.includes("CHECK THIS DAY")).map(x => x.value).filter(Boolean)).toEqual([OK, "CHECK THIS DAY"]);
+    const s = wb2.getWorksheet("Summary");
+    const checks = []; s.eachRow((row) => { if (row.getCell(1).value === "Check") checks.push(c2.get("Summary", row.getCell(2).address)); });
+    expect(checks).toEqual([OK, OK, OK, "Off by 10.000"]);
   });
 });

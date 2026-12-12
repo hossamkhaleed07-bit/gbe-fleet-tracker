@@ -505,3 +505,7 @@
 .pw-svc-radios { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
 .pw-svc-open { display: grid; gap: 0.5rem; padding: 0.4rem 0.2rem; }
 .pw-svc-detail { font-size: 0.8rem; }
+
+/* Accounting: cost by project and card, one table */
+.pw-cost-table tr.pw-sum-row td { font-weight: 800; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.pw-cost-table th, .pw-cost-table td { white-space: nowrap; }

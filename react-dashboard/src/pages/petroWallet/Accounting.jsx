@@ -10,7 +10,7 @@ import { ChevronDown, CircleCheck, FileSpreadsheet, TriangleAlert } from "lucide
 import { useLang } from "../../contexts/LanguageContext";
 import { fmtDate, fmtMoney, fmtMonth } from "../../lib/petroWallet";
 import {
-  LEDGER_GROUPINGS, accountingView, companyCostView, groupDetail, groupLedger, groupTotals, servicesView, settlementsView, walletLedger,
+  LEDGER_GROUPINGS, accountingView, companyCostView, costTable, groupDetail, groupLedger, groupTotals, servicesView, settlementsView, walletLedger,
 } from "../../lib/petroWalletData";
 import { DetailHead, Empty, Person, WaitForInvoices, rowLink, useWallet, useWorkbookExport } from "./shared";
 
@@ -112,7 +112,7 @@ export default function PetroWalletAccounting() {
   const tot = groupTotals(groups);
   const cost = companyCostView(acc.list, acc.ps.days);
   const before = settlementsView(acc.before, range.from, range.to);
-  const costOk = Math.round((cost.projectTotal + cost.otherTotal + cost.cardTotals.total - sp.company) * 100) === 0;
+
   const m = (v) => fmtMoney(v);
   const day = (d) => fmtDate(d, lang);
   const groupLabel = (g) => (by === "month" ? fmtMonth(Number(g.key.slice(0, 4)), Number(g.key.slice(5, 7)), lang)
@@ -124,6 +124,23 @@ export default function PetroWalletAccounting() {
   const hasServices = tot.services !== 0 || sp.services !== 0;
   const svc = servicesView(services || [], range.from, range.to);
   const cols = 7 + (hasUnclassified ? 1 : 0) + (hasServices ? 1 : 0);
+  const ct = costTable(acc.list, svc.list);
+  const ctUnclassified = ct.total.unclassified !== 0;
+  const pct = (v) => `${(v * 100).toFixed(1)}%`;
+  // one row of the cost table, after its first cell
+  const ctCells = (v) => (
+    <>
+      <td className="num-cell">{v.count}</td>
+      <td className="num-cell"><b>{m(v.total)}</b></td>
+      <td className="num-cell"><Amt v={v.company} /></td>
+      <td className="num-cell"><Amt v={v.advances} /></td>
+      {ctUnclassified && <td className="num-cell"><Amt v={v.unclassified} /></td>}
+      {ct.useTypes.map(u => <td key={u || "_"} className="num-cell"><Amt v={v.uses[u]} /></td>)}
+      <td className="num-cell"><Amt v={v.services} /></td>
+      <td className="num-cell"><b>{m(v.costToCompany)}</b></td>
+      <td className="num-cell muted">{pct(v.share || 0)}</td>
+    </>
+  );
 
   const journal = [
     { key: "rech", what: t("petroWallet.pg.acc.jr.recharge"), dr: t("petroWallet.pg.acc.acct.wallet"), cr: t("petroWallet.pg.acc.acct.bank"), amount: w.recharges },
@@ -240,73 +257,57 @@ export default function PetroWalletAccounting() {
         <p className="wlt-note">{t("petroWallet.pg.acc.ledgerNote")}</p>
       </section>
 
-      {/* 4. folded */}
+      {/* 4. folded: projects and cards on one table (the workbook's "Cost by Project and Card") */}
       <details className="pw-card pw-fold">
-        <summary><span><b>{t("petroWallet.pg.acc.costBreakdown")}</b><small>{t("petroWallet.pg.acc.companyNote")}</small></span>
-          <span className="pw-chip">{m(cost.total)}</span><ChevronDown size={16} className="pw-chev" /></summary>
+        <summary><span><b>{t("petroWallet.pg.acc.ct.title")}</b><small>{t("petroWallet.pg.acc.ct.sub")}</small></span>
+          <span className="pw-chip">{m(ct.total.costToCompany)}</span><ChevronDown size={16} className="pw-chev" /></summary>
         <section className="pw-mini-kpis four">
           <div><span>{t("petroWallet.pg.acc.company")}</span><b>{m(cost.total)}</b><small>{t("petroWallet.pg.inv.count", { n: cost.count.toLocaleString("en-US") })}</small></div>
           <div><span>{t("petroWallet.pg.acc.perDay")}</span><b>{cost.perDay == null ? "—" : m(cost.perDay)}</b><small>{t("petroWallet.pg.acc.days", { n: cost.days })}</small></div>
           <div><span>{t("petroWallet.pg.acc.drivers")}</span><b>{cost.drivers}</b><small>{t("petroWallet.pg.acc.driversHint")}</small></div>
           <div><span>{t("petroWallet.pg.acc.perDriver")}</span><b>{cost.perDriver == null ? "—" : m(cost.perDriver)}</b></div>
         </section>
-        <div className="pw-fold-grid">
-          <div>
-            <h4>{t("petroWallet.pg.acc.costProjects")}</h4>
-            {!cost.projects.length && !cost.other.length ? <Empty>{t("petroWallet.pg.acc.noCompany")}</Empty> : (
-              <table className="pw-table">
-                <thead><tr><th>{t("petroWallet.pg.inv.branch")}</th><th className="num-cell">{t("petroWallet.pg.cost.invoices")}</th><th className="num-cell">{t("petroWallet.pg.acc.company")}</th></tr></thead>
-                <tbody>
-                  {cost.projects.map(p => <tr key={p.branch}><td><b>{p.branch}</b></td><td className="num-cell">{p.count}</td><td className="num-cell">{m(p.total)}</td></tr>)}
-                  {cost.other.map(p => <tr key={`o${p.branch}`}><td>{p.branch || t("petroWallet.pg.cost.emptyBranch")} <span className="pw-age">{t("petroWallet.pg.acc.otherGroup")}</span></td><td className="num-cell">{p.count}</td><td className="num-cell">{m(p.total)}</td></tr>)}
-                </tbody>
-                <tfoot><tr><td colSpan={2}>{t("petroWallet.pg.total")}</td><td className="num-cell">{m(cost.projectTotal + cost.otherTotal)}</td></tr></tfoot>
-              </table>
-            )}
+        {!ct.rows.length ? <Empty>{t("petroWallet.pg.acc.noCompany")}</Empty> : (
+          <div className="pw-table-wrap">
+            <table className="pw-table pw-cost-table">
+              <thead><tr>
+                <th>{t("petroWallet.pg.acc.ct.branch")}</th>
+                <th className="num-cell">{t("petroWallet.pg.cost.invoices")}</th>
+                <th className="num-cell">{t("petroWallet.pg.acc.ct.fuel")}</th>
+                <th className="num-cell">{t("petroWallet.pg.acc.ct.company")}</th>
+                <th className="num-cell">{t("petroWallet.pg.acc.ct.advances")}</th>
+                {ctUnclassified && <th className="num-cell">{t("petroWallet.pg.acc.unclassified")}</th>}
+                {ct.useTypes.map(u => <th key={u || "_"} className="num-cell" dir="ltr">{u || t("petroWallet.pg.acc.ct.noUse")}</th>)}
+                <th className="num-cell">{t("petroWallet.pg.acc.ct.services")}</th>
+                <th className="num-cell">{t("petroWallet.pg.acc.ct.ctc")}</th>
+                <th className="num-cell">{t("petroWallet.pg.acc.ct.share")}</th>
+              </tr></thead>
+              <tbody>
+                {ct.groups.map(g => (
+                  <Fragment key={g.group}>
+                    {ct.rows.filter(r => r.group === g.group).map(r => (
+                      <tr key={r.key}>
+                        <td className="pw-nowrap">{r.group === "card" ? <span className="pw-code" dir="ltr">{r.branch}</span> : <b>{r.branch || t("petroWallet.pg.cost.emptyBranch")}</b>}
+                          {" "}<span className="pw-age">{t(`petroWallet.pg.acc.ct.group.${r.group}`)}</span></td>
+                        {ctCells(r)}
+                      </tr>
+                    ))}
+                    <tr className="pw-sum-row"><td>{t(`petroWallet.pg.acc.ct.subtotal.${g.group}`)}</td>{ctCells(g)}</tr>
+                  </Fragment>
+                ))}
+              </tbody>
+              <tfoot><tr><td>{t("petroWallet.pg.total")}</td>{ctCells({ ...ct.total, share: ct.total.costToCompany ? 1 : 0 })}</tr></tfoot>
+            </table>
           </div>
-          <div>
-            <h4>{t("petroWallet.pg.acc.costCards")}</h4>
-            {!cost.cards.length ? <Empty>{t("petroWallet.pg.acc.noCompany")}</Empty> : (
-              <table className="pw-table">
-                <thead><tr><th>{t("petroWallet.pg.inv.card")}</th><th className="num-cell">SUP Use</th><th className="num-cell">DA Use</th>
-                  <th className="num-cell">{t("petroWallet.pg.acc.otherUse")}</th><th className="num-cell">{t("petroWallet.pg.total")}</th></tr></thead>
-                <tbody>
-                  {cost.cards.map(c => (
-                    <tr key={c.card}><td><span className="pw-code" dir="ltr">{c.card}</span></td><td className="num-cell">{m(c.sup)}</td><td className="num-cell">{m(c.da)}</td>
-                      <td className="num-cell">{m(c.other)}</td><td className="num-cell"><b>{m(c.total)}</b></td></tr>
-                  ))}
-                </tbody>
-                <tfoot><tr><td>{t("petroWallet.pg.total")}</td><td className="num-cell">{m(cost.cardTotals.sup)}</td><td className="num-cell">{m(cost.cardTotals.da)}</td>
-                  <td className="num-cell">{m(cost.cardTotals.other)}</td><td className="num-cell">{m(cost.cardTotals.total)}</td></tr></tfoot>
-              </table>
-            )}
-          </div>
-        </div>
-        <section className={`pw-check ${costOk ? "ok" : "bad"}`}>
-          {costOk ? <CircleCheck size={18} /> : <TriangleAlert size={18} />}
-          <span><bdi dir="ltr">{m(cost.projectTotal + cost.otherTotal)} + {m(cost.cardTotals.total)} = <b>{m(sp.company)}</b></bdi> {t("petroWallet.pg.acc.costCheck")}</span>
+        )}
+        <section className={`pw-check ${ct.ok.company && ct.ok.uses ? "ok" : "bad"}`}>
+          {ct.ok.company && ct.ok.uses ? <CircleCheck size={18} /> : <TriangleAlert size={18} />}
+          <span><bdi dir="ltr">{m(ct.total.company)} + {m(ct.total.advances)}{ctUnclassified ? <> + {m(ct.total.unclassified)}</> : null} = <b>{m(ct.total.total)}</b></bdi> {t("petroWallet.pg.acc.ct.checkCompany")}
+            {" · "}{t("petroWallet.pg.acc.ct.checkUses")}{ct.ok.uses ? " ✓" : " ✗"}</span>
         </section>
+        <p className="wlt-note">{t("petroWallet.pg.acc.ct.ctcNote")}
+          {svc.count > 0 && <> · <button type="button" className="pw-link" onClick={() => navigate(link("services"))}>{t("petroWallet.svc.main.toServices", { n: svc.count })}</button></>}</p>
       </details>
-
-      {svc.count > 0 && (
-        <details className="pw-card pw-fold">
-          <summary><span><b>{t("petroWallet.svc.accTitle")}</b><small>{t("petroWallet.svc.accSub")}</small></span>
-            <span className="pw-chip">{m(svc.total)}</span><ChevronDown size={16} className="pw-chev" /></summary>
-          <div className="pw-fold-grid">
-            {[["projects", t("petroWallet.svc.byProject")], ["cards", t("petroWallet.svc.byCard")]].map(([k, title]) => (
-              <div key={k}>
-                <h4>{title}</h4>
-                <table className="pw-table">
-                  <tbody>{svc[k].map(r => <tr key={r.key || "_"}><td>{r.key ? <b>{r.key}</b> : <span className="muted">{t("petroWallet.svc.noCard")}</span>}</td>
-                    <td className="num-cell">{r.count}</td><td className="num-cell">{m(r.total)}</td></tr>)}</tbody>
-                  <tfoot><tr><td colSpan={2}>{t("petroWallet.pg.total")}</td><td className="num-cell">{m(svc.total)}</td></tr></tfoot>
-                </table>
-              </div>
-            ))}
-          </div>
-          <p className="wlt-note"><button type="button" className="pw-link" onClick={() => navigate(link("services"))}>{t("petroWallet.svc.main.toServices", { n: svc.count })}</button></p>
-        </details>
-      )}
 
       {before.rows.length > 0 && (
         <details className="pw-card pw-fold">
