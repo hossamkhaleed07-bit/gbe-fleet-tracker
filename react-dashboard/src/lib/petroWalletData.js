@@ -45,6 +45,31 @@ export async function loadSettlementDates() {
   return r.error ? { data: [], error: r.error } : r;
 }
 
+// The settlement sheet (071): every PetroApp invoice with the columns of the workbook.
+const SHEET_COLUMNS = "id,data_source,entry_date,invoice_number,internal_number,fuel_type,cost,amount,vat,status,use_type,branch,card_type,nid,da_name,user_name,deduction_code";
+export const loadSettlementSheetInvoices = () => fetchAll((opts) => sb.from("fuel_invoice_records").select(SHEET_COLUMNS, opts)
+  .eq("data_source", PROVIDER).order("id"));
+
+// Which of these codes are already used: on any invoice (any provider) or in the settlement
+// dates (070).  -> { data: Set of code keys } | { error }
+export async function loadUsedCodes(codes) {
+  const keys = [...new Set((codes || []).map(c => String(c ?? "").trim().toUpperCase()).filter(Boolean))];
+  const typed = [...new Set([...keys, ...(codes || []).map(c => String(c ?? "").trim()).filter(Boolean)])];
+  if (!keys.length) return { data: new Set() };
+  const used = new Set();
+  for (let i = 0; i < typed.length; i += 150) {
+    const r = await sb.from("fuel_invoice_records").select("deduction_code").in("deduction_code", typed.slice(i, i + 150));
+    if (r.error) return { error: r.error };
+    for (const x of r.data || []) used.add(String(x.deduction_code).trim().toUpperCase());
+  }
+  for (let i = 0; i < keys.length; i += 150) {
+    const r = await sb.from("petroapp_settlement_dates").select("code_key").in("code_key", keys.slice(i, i + 150));
+    if (r.error) return { error: r.error };
+    for (const x of r.data || []) used.add(x.code_key);
+  }
+  return { data: used };
+}
+
 // A deduction code as the database compares it: trimmed, upper case.
 export const codeKey = (code) => String(code ?? "").trim().toUpperCase();
 
