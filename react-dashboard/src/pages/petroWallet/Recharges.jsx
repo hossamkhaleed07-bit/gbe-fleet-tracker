@@ -5,7 +5,7 @@ import { FileSpreadsheet, Plus } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtDate, fmtMoney, fmtMonth, monthParts, periodSummary } from "../../lib/petroWallet";
 import { rechargesView } from "../../lib/petroWalletData";
-import { DetailHead, Empty, useWallet } from "./shared";
+import { DetailHead, EditRechargeButton, EditedBadge, Empty, useWallet } from "./shared";
 
 export default function PetroWalletRecharges() {
   const { t, lang } = useLang();
@@ -41,7 +41,10 @@ export default function PetroWalletRecharges() {
       </DetailHead>
 
       <section className="pw-mini-kpis">
-        <div><span>{t("petroWallet.pg.rech.walletOpening")}</span><b>{v.opening ? fmtMoney(v.opening.amount) : "—"}</b><small>{v.opening ? day(v.opening.date) : ""}</small></div>
+        <div><span>{t("petroWallet.pg.rech.walletOpening")}</span><b>{v.opening ? fmtMoney(v.opening.total) : "—"}</b>
+          <small>{!v.opening ? "" : v.opening.correction
+            ? t("petroWallet.pg.rech.walletOpeningParts", { opening: fmtMoney(v.opening.amount), adj: fmtMoney(v.opening.correction), date: day(v.opening.date) })
+            : day(v.opening.date)}</small></div>
         <div><span>{t("petroWallet.pg.rech.periodOpening")}</span><b>{fmtMoney(ps.opening)}</b><small>{t("petroWallet.pg.rech.periodOpeningHint", { date: day(range.from) })}</small></div>
         <div className="good"><span>{t("petroWallet.pg.rech.grandTotal")}</span><b>{fmtMoney(v.total)}</b><small>{t("petroWallet.pg.rech.count", { n: v.count })}</small></div>
       </section>
@@ -57,6 +60,7 @@ export default function PetroWalletRecharges() {
                 <th>{t("petroWallet.pg.rech.method")}</th>
                 <th className="num-cell">{t("petroWallet.pg.rech.amount")}</th>
                 <th>{t("petroWallet.pg.rech.by")}</th>
+                {isAdmin && <th aria-label={t("petroWallet.edit.button")} />}
               </tr></thead>
               <tbody>
                 {v.months.map(m => {
@@ -66,17 +70,18 @@ export default function PetroWalletRecharges() {
                       {m.rows.map(e => (
                         <tr key={e.id}>
                           <td className="pw-nowrap">{day(e.entry_date)}</td>
-                          <td className="pw-nowrap" dir="ltr"><b>{e.request_number}</b>{e.source === "excel" && <span className="pw-pill pw-pill-sm">{t("petroWallet.statement.fromExcel")}</span>}</td>
+                          <td className="pw-nowrap" dir="ltr"><b>{e.request_number}</b>{e.source === "excel" && <span className="pw-pill pw-pill-sm">{t("petroWallet.statement.fromExcel")}</span>}<EditedBadge entry={e} /></td>
                           <td dir="ltr">{e.payment_reference || "—"}</td>
                           <td>{method(e.method)}</td>
                           <td className="num-cell pw-green">{fmtMoney(e.amount)}</td>
-                          <td className="muted">{e.created_by_email || "—"}</td>
+                          <td className="muted" dir="ltr">{e.created_by_email || "—"}</td>
+                          {isAdmin && <td className="pw-nowrap"><EditRechargeButton entry={e} /></td>}
                         </tr>
                       ))}
                       <tr className="pw-subtotal">
                         <td colSpan={4}>{t("petroWallet.pg.rech.monthTotal", { month: fmtMonth(y, mm, lang) })} · {t("petroWallet.pg.rech.count", { n: m.rows.length })}</td>
                         <td className="num-cell">{fmtMoney(m.total)}</td>
-                        <td />
+                        <td colSpan={isAdmin ? 2 : 1} />
                       </tr>
                     </Fragment>
                   );
@@ -85,7 +90,7 @@ export default function PetroWalletRecharges() {
               <tfoot><tr>
                 <td colSpan={4}>{t("petroWallet.pg.rech.grandTotal")} · {t("petroWallet.pg.rech.count", { n: v.count })}</td>
                 <td className="num-cell">{fmtMoney(v.total)}</td>
-                <td />
+                <td colSpan={isAdmin ? 2 : 1} />
               </tr></tfoot>
             </table>
           </div>

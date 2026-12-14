@@ -158,7 +158,7 @@ describe("recharges and the daily statement", () => {
   ];
   it("recharges per month, grand total, the wallet's opening balance", () => {
     const v = rechargesView(entries, "2026-11-01", "2026-12-15");
-    expect(v.opening).toEqual({ amount: 1000, date: "2026-11-01" });
+    expect(v.opening).toEqual({ amount: 1000, date: "2026-11-01", correction: 0, corrections: 0, total: 1000 });
     expect(v.months.map(m => [m.month, m.total])).toEqual([["2026-11", 500], ["2026-12", 300.5]]);
     expect(v).toMatchObject({ total: 800.5, count: 2, adjustmentsTotal: -20 });
   });

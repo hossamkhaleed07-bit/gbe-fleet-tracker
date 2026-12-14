@@ -3,6 +3,7 @@
 //   buildWalletWorkbook() -> an exceljs Workbook: title block, frozen header, auto-filter,
 //                            #,##0.00 with negatives in red, totals as SUM formulas
 //   downloadWalletWorkbook() -> builds it in the browser and saves it
+import { addEditHistorySheet } from "./petroWalletEditHistory";
 import {
   AGING, accountingView, groupLedger, groupTotals, advancesAging, companyCostView, costView, dailyStatement, rechargesView, servicesView, settlementsView, sumOf, walletLedger,
 } from "./petroWalletData";
@@ -398,6 +399,9 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     s.filter(s.row);
     if (!model.checks.length) s.add({ note: "No reconciliation checks in this period." });
   }
+
+  // 11 Edit history (069): only when the model carries it
+  if (model.editHistory) addEditHistorySheet(wb, model.editHistory, meta);
   return wb;
 }
 const money2 = (n) => Math.round(n * 100) / 100 || 0;

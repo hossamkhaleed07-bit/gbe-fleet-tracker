@@ -505,3 +505,13 @@
 .pw-svc-radios { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
 .pw-svc-open { display: grid; gap: 0.5rem; padding: 0.4rem 0.2rem; }
 .pw-svc-detail { font-size: 0.8rem; }
+
+/* editing a recharge (069) */
+.wlt-warn { padding: 0.55rem 0.8rem; border-radius: 10px; background: var(--c-orange-bg); color: var(--c-orange-ink); font-weight: 600; }
+.pw-edited { border: 0; cursor: pointer; background: var(--c-orange-bg); color: var(--c-orange-ink); font: inherit; font-size: 0.68rem; font-weight: 700; }
+.pw-edited:hover { filter: brightness(0.95); }
+.pw-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text-2); cursor: pointer; }
+.pw-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.pw-history td { vertical-align: top; }
+.pw-history td:last-child { white-space: normal; min-width: 16rem; }
