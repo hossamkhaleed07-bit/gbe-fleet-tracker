@@ -37,10 +37,51 @@ export const loadInvoices = () => fetchAll((opts) => sb.from("fuel_invoice_recor
 export const loadAddedHistory = () => fetchAll((opts) => sb.from("fuel_invoice_status_history").select("id,invoice_id,changed_at,old_status,new_status", opts)
   .eq("data_source", PROVIDER).eq("change", "update").eq("new_status", "Added").order("id"));
 
-// Wallet entries (opening balance, recharges, adjustments), oldest first.
+// Wallet entries (opening balance, recharges, adjustments), oldest first.  All columns, so
+// opening_correction (069) is read where it exists.
 export const loadEntries = () => fetchAll((opts) => sb.from("petroapp_wallet_entries")
-  .select("id,entry_type,amount,entry_date,request_number,payment_reference,method,note,source,created_by_email,created_at,reverses_entry_id,service_invoice_id", opts)
+  .select("*", opts)
   .eq("provider", PROVIDER).order("entry_date").order("created_at").order("id"));
+
+// The edit history of the entries (069), oldest first.  Before 069: empty, no error.
+export async function loadEntryHistory() {
+  const r = await fetchAll((opts) => sb.from("petroapp_wallet_entry_history")
+    .select("id,entry_id,changed_at,changed_by_email,field,old_value,new_value,reason", opts)
+    .eq("provider", PROVIDER).order("changed_at").order("id"));
+  return r.error ? { data: [], error: r.error } : r;
+}
+
+// entry id -> its history rows
+export function historyByEntry(history) {
+  const m = new Map();
+  for (const h of history || []) {
+    if (!m.has(h.entry_id)) m.set(h.entry_id, []);
+    m.get(h.entry_id).push(h);
+  }
+  return m;
+}
+
+// The fields of a recharge the edit dialog can change, as the database will store them.
+export const RECHARGE_FIELDS = ["amount", "entry_date", "request_number", "payment_reference", "method"];
+const tidy = (v) => String(v ?? "").trim();
+// Only the fields the form really changes (amounts compared to the cent, text trimmed).
+// form: { amount (number or null), entry_date, request_number, payment_reference, method }
+export function rechargeChanges(entry, form) {
+  const out = {};
+  if (form.amount != null && Math.round(Number(form.amount) * 100) !== Math.round(Number(entry.amount) * 100)) out.amount = Number(form.amount);
+  if (form.entry_date && form.entry_date !== entry.entry_date) out.entry_date = form.entry_date;
+  for (const k of ["request_number", "payment_reference", "method"]) {
+    if (tidy(form[k]) !== tidy(entry[k])) out[k] = tidy(form[k]);
+  }
+  return out;
+}
+
+// Reconciliation checks that a recharge dated on either day affects (on or after the earlier one).
+export function checksAfter(checks, ...dates) {
+  const from = dates.filter(Boolean).sort()[0];
+  const list = (checks || []).filter(c => from && c.checked_on >= from).sort((a, b) => (a.checked_on < b.checked_on ? -1 : 1));
+  return { count: list.length, first: list[0]?.checked_on || null };
+}
 
 // Service invoices (068) with their lines and voids, voided ones included (marked).
 export async function loadServices() {
@@ -332,11 +373,15 @@ export const codeInvoices = (all, code) => all.filter(i => i.kind === "settled" 
 // ---------------------------------------------------------------------------
 export function rechargesView(entries, from, to) {
   const opening = (entries || []).find(e => e.entry_type === "opening_balance") || null;
+  // adjustments that correct the opening balance (069) count with it on the opening card
+  const corrections = (entries || []).filter(e => e.entry_type === "adjustment" && e.opening_correction);
+  const correction = cents(sumOf(corrections, (e) => Number(e.amount))) / 1000;
   const list = (entries || []).filter(e => e.entry_type === "recharge" && e.entry_date >= from && e.entry_date <= to)
     .map(e => ({ ...e, amount: Number(e.amount) })).sort((a, b) => a.entry_date.localeCompare(b.entry_date) || String(a.created_at).localeCompare(String(b.created_at)));
   const months = [...groupBy(list, e => e.entry_date.slice(0, 7))].map(([month, l]) => ({ month, rows: l, total: sumOf(l, (e) => e.amount) }));
   const adjustments = (entries || []).filter(e => e.entry_type === "adjustment" && e.entry_date >= from && e.entry_date <= to).map(e => ({ ...e, amount: Number(e.amount) }));
-  return { opening: opening && { amount: Number(opening.amount), date: opening.entry_date }, months, list,
+  return { opening: opening && { amount: Number(opening.amount), date: opening.entry_date, correction, corrections: corrections.length,
+      total: (cents(opening.amount) + cents(correction)) / 1000 }, months, list,
     total: sumOf(list, (e) => e.amount), count: list.length, adjustments, adjustmentsTotal: sumOf(adjustments, (e) => e.amount) };
 }
 

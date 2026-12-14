@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtDate, fmtMoney } from "../../lib/petroWallet";
 import { dailyStatement, sumOf } from "../../lib/petroWalletData";
-import { DetailHead, Empty, InvoiceTable, exportInvoices, rowLink, useWallet } from "./shared";
+import { DetailHead, Empty, InvoiceTable, exportInvoices, rowLink, useWallet, EditRechargeButton, EditedBadge } from "./shared";
 
 const money3 = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 
@@ -77,7 +77,8 @@ export default function PetroWalletStatement() {
 export function PetroWalletDay() {
   const { t, lang } = useLang();
   const { date } = useParams();
-  const { statement, all, services, link } = useWallet();
+  const { statement, all, services, link, entries, isAdmin } = useWallet();
+  const entryById = new Map((entries || []).map(e => [e.id, e]));
   const navigate = useNavigate();
   const [d] = dailyStatement(statement, date, date, date);
   const dayServices = (services || []).filter(s => s.date === date && !s.voided);
@@ -104,14 +105,16 @@ export function PetroWalletDay() {
               <thead><tr>
                 <th>{t("petroWallet.pg.day.kind")}</th><th>{t("petroWallet.pg.rech.request")}</th><th>{t("petroWallet.pg.rech.reference")}</th>
                 <th>{t("petroWallet.pg.rech.method")}</th><th className="num-cell">{t("petroWallet.pg.rech.amount")}</th><th>{t("petroWallet.pg.rech.by")}</th>
+                {isAdmin && <th aria-label={t("petroWallet.edit.button")} />}
               </tr></thead>
               <tbody>
                 {moves.map(r => (
                   <tr key={r.entry_id}>
                     <td>{r.row_kind === "recharge" ? t("petroWallet.kind.recharge") : <>{t("petroWallet.kind.adjustment")}<span className="pw-age">{r.note}</span></>}</td>
-                    <td dir="ltr">{r.request_number || "—"}</td><td dir="ltr">{r.payment_reference || "—"}</td><td>{r.method || "—"}</td>
+                    <td dir="ltr" className="pw-nowrap">{r.request_number || "—"}{entryById.has(r.entry_id) && <EditedBadge entry={entryById.get(r.entry_id)} />}</td><td dir="ltr">{r.payment_reference || "—"}</td><td>{r.method || "—"}</td>
                     <td className="num-cell pw-green">{fmtMoney(Number(r.money_in || 0) - Number(r.money_out || 0))}</td>
-                    <td className="muted">{r.created_by_email || "—"}</td>
+                    <td className="muted" dir="ltr">{entryById.get(r.entry_id)?.created_by_email || r.created_by_email || "—"}</td>
+                    {isAdmin && <td className="pw-nowrap">{entryById.has(r.entry_id) && <EditRechargeButton entry={entryById.get(r.entry_id)} />}</td>}
                   </tr>
                 ))}
               </tbody>
