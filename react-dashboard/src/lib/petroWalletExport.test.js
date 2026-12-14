@@ -20,7 +20,8 @@ const RAW = [
   { id: 11, entry_date: "2026-12-02", cost: 25, status: "", use_type: "DA Use", branch: "GBE-CRD-23" },
   { id: 12, entry_date: "2026-12-03", cost: 44.4, status: "Not Required", use_type: "ADM use", branch: "ADM" },
 ];
-// Invoice 5 became Added on 2 Dec (Riyadh) after tracking started; invoice 10 before (estimated).
+// Invoice 5 became Added on 2 Dec (Riyadh) after tracking started; invoice 10 before, with no
+// date set: estimated (30 Nov), so it is issued and "settled before tracking" in November.
 const HISTORY = [{ invoice_id: 5, changed_at: "2026-12-01T21:30:00Z", old_status: "Being Processed", new_status: "Added" }];
 const ENTRIES = [
   { id: "o", entry_type: "opening_balance", amount: "1000", entry_date: "2026-11-01" },
@@ -53,17 +54,30 @@ describe("the three equations", () => {
     const v = accountingView({ all: ALL, statement: STATEMENT, from: "2026-11-01", to: "2026-11-30", loadedTo: "2026-12-05" });
     expect(v.wallet).toMatchObject({ opening: 1000, recharges: 480, spent: 427.8, closing: 1052.2, calc: 1052.2, ok: true });
     expect(v.spent).toMatchObject({ total: 427.8, company: 162.55, issued: 265.25, unclassified: 0, ok: true });
-    // start: the September advance; settled: none in November (5 is settled 2 Dec, 10 on 5 Dec)
-    expect(v.advances).toMatchObject({ start: 70, issued: 265.25, settled: 0, settledBefore: 0, end: 335.25, ok: true });
+    // start: the September advance; settled: none in November (5 is settled 2 Dec); 10 has an
+    // estimated date: its own group in its invoice's period, never open
+    expect(v.advances).toMatchObject({ start: 70, issued: 265.25, settled: 0, settledBefore: 35, end: 300.25, ok: true, beforeCount: 1 });
+    expect(v.before.map(i => i.id)).toEqual([10]);
   });
 
-  it("1–15 Dec: a tracked settlement counts, one from before tracking is its own group", () => {
+  it("1–15 Dec: a tracked settlement counts; an estimated one from November is not there", () => {
     const v = accountingView({ all: ALL, statement: STATEMENT, from: "2026-12-01", to: "2026-12-15", loadedTo: "2026-12-05" });
     expect(v.wallet).toMatchObject({ opening: 1052.2, recharges: 300.5, spent: 69.4, closing: 1283.3, ok: true });
     expect(v.spent).toMatchObject({ company: 44.4, issued: 25, ok: true });
-    expect(v.advances).toMatchObject({ start: 335.25, issued: 25, settled: 40, settledBefore: 35, end: 285.25, ok: true, settledCount: 1, beforeCount: 1 });
+    expect(v.advances).toMatchObject({ start: 300.25, issued: 25, settled: 40, settledBefore: 0, end: 285.25, ok: true, settledCount: 1, beforeCount: 0 });
     expect(v.tracked.map(i => i.id)).toEqual([5]);
-    expect(v.before.map(i => i.id)).toEqual([10]);
+    expect(v.before).toEqual([]);
+  });
+
+  it("a real date set for the code: owed until then and settled in that period", () => {
+    const all = prepareInvoices(RAW, HISTORY, [{ id: 1, deduction_code: "gbe-fd-0002 ", settled_on: "2026-12-05" }]);
+    expect(all.find(i => i.id === 10)).toMatchObject({ settledOn: "2026-12-05", estimated: false, dateSource: "set" });
+    const nov = accountingView({ all, statement: STATEMENT, from: "2026-11-01", to: "2026-11-30" });
+    expect(nov.advances).toMatchObject({ settled: 0, settledBefore: 0, end: 335.25, ok: true });
+    const dec = accountingView({ all, statement: STATEMENT, from: "2026-12-01", to: "2026-12-15" });
+    expect(dec.advances).toMatchObject({ start: 335.25, settled: 75, settledBefore: 0, end: 285.25, ok: true, settledCount: 2 });
+    expect(advancesOpenOn(all, "2026-12-04")).toBe(320.25);
+    expect(advancesOpenOn(all, "2026-12-05")).toBe(285.25);
   });
 
   it("an unrecognised status breaks the spent equation by its amount", () => {
@@ -76,7 +90,8 @@ describe("the three equations", () => {
 
   it("an advance is owed from its date until it is settled", () => {
     expect(advancesOpenOn(ALL, "2026-11-04")).toBe(200.15); // 70 + 50.15 + 80
-    expect(advancesOpenOn(ALL, "2026-12-02")).toBe(320.25); // 5 settled on 2 Dec, 11 issued
+    expect(advancesOpenOn(ALL, "2026-12-02")).toBe(285.25); // 5 settled on 2 Dec, 11 issued; 10 (estimated) never open
+    expect(advancesOpenOn(ALL, "2026-11-25")).toBe(300.25); // 10 does not move the balance on any day
   });
 });
 
@@ -85,14 +100,16 @@ describe("ledger, company cost, aging", () => {
   it("every movement; the running balances end at the closing balance and advances at end", () => {
     const l = walletLedger({ all: ALL, statement: STATEMENT, from: "2026-11-01", to: "2026-11-30", opening: acc.wallet.opening, advancesStart: acc.advances.start });
     expect(l.rows[0]).toMatchObject({ type: "opening", balance: 1000, advances: 70 });
-    expect(l.rows.map(r => r.type)).toEqual(["opening", "company", "advance", "advance", "advance", "advance", "company", "company", "company", "recharge", "adjustment", "advance"]);
-    expect(l).toMatchObject({ debit: 500, credit: 447.8, closing: acc.wallet.closing, advancesEnd: acc.advances.end, settled: 0 });
+    expect(l.rows.map(r => r.type)).toEqual(["opening", "company", "advance", "advance", "advance", "advance", "company", "company", "company", "recharge", "adjustment", "advance", "settledBefore"]);
+    expect(l).toMatchObject({ debit: 500, credit: 447.8, closing: acc.wallet.closing, advancesEnd: acc.advances.end, settled: 0, settledBefore: 35 });
+    // the estimated settlement is on the invoice's own day: the balance after that day is unchanged
+    expect(l.rows.at(-1)).toMatchObject({ date: "2026-11-20", advances: l.rows.at(-3).advances });
   });
-  it("December: both kinds of settlement lower the advances balance, neither moves the wallet", () => {
+  it("December: the settlement lowers the advances balance, not the wallet", () => {
     const dec = accountingView({ all: ALL, statement: STATEMENT, from: "2026-12-01", to: "2026-12-15", loadedTo: "2026-12-05" });
     const l = walletLedger({ all: ALL, statement: STATEMENT, from: "2026-12-01", to: "2026-12-15", opening: dec.wallet.opening, advancesStart: dec.advances.start });
-    expect(l.rows.map(r => r.type)).toEqual(["opening", "recharge", "advance", "settled", "company", "settledBefore"]);
-    expect(l).toMatchObject({ settled: 40, settledBefore: 35, closing: dec.wallet.closing, advancesEnd: dec.advances.end, debit: 300.5, credit: 69.4 });
+    expect(l.rows.map(r => r.type)).toEqual(["opening", "recharge", "advance", "settled", "company"]);
+    expect(l).toMatchObject({ settled: 40, settledBefore: 0, closing: dec.wallet.closing, advancesEnd: dec.advances.end, debit: 300.5, credit: 69.4 });
   });
   it("company cost per project, card and other; per day and per active driver", () => {
     const c = companyCostView(acc.list, acc.ps.days);
@@ -105,7 +122,7 @@ describe("ledger, company cost, aging", () => {
   });
   it("aging buckets 0–15, 16–30, 31–60, 60+ add up to what is open", () => {
     const a = advancesAging(ALL, "2026-11-30");
-    expect(a.total).toMatchObject({ open: 335.25, people: 5, d0: 35, d16: 230.25, d31: 0, d61: 70 });
+    expect(a.total).toMatchObject({ open: 300.25, people: 4, d0: 0, d16: 230.25, d31: 0, d61: 70 });
     expect(a.people.find(p => p.nidLast4 === "0022")).toMatchObject({ open: 100.1, count: 2, lastSettled: null });
   });
   it("NIDs: full for admins, last 4 for everyone else", () => {
@@ -145,7 +162,7 @@ describe("the workbook", () => {
     expect(val(cell("Summary", "Closing Balance (wallet statement)"))).toBe(acc.wallet.closing);
     expect(val(cell("Summary", "Company Cost"))).toBe(acc.spent.company);
     expect(val(cell("Summary", "Advances Settled"))).toBe(40);
-    expect(val(cell("Summary", "Settled Before Tracking Started (own group)"))).toBe(35);
+    expect(val(cell("Summary", "Settled Before Tracking Started (own group)"))).toBe(0);   // invoice 10 is in November
     const checksCells = [];
     wb.getWorksheet("Summary").eachRow((row) => { if (row.getCell(1).value === "Check") checksCells.push(row.getCell(2).value); });
     expect(checksCells).toHaveLength(3);
@@ -199,7 +216,7 @@ describe("ledger grouped by day, week, month", () => {
     expect(g.at(-1)).toMatchObject({ balance: l.closing, advBalance: l.advancesEnd });
   });
   it("one row per day with movement; weeks start on Sunday; months", () => {
-    expect(groupLedger(l, "day").map(g => g.key)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-10", "2026-11-12", "2026-11-20", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-05"]);
+    expect(groupLedger(l, "day").map(g => g.key)).toEqual(["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-07", "2026-11-10", "2026-11-12", "2026-11-20", "2026-12-01", "2026-12-02", "2026-12-03"]);
     expect(weekStart("2026-11-04")).toBe("2026-11-01");
     expect(groupLedger(l, "week")[0]).toMatchObject({ key: "2026-11-01", from: "2026-11-02", to: "2026-11-07" });
     expect(groupLedger(l, "month").map(g => [g.key, g.company, g.issued])).toEqual([["2026-11", 162.55, 265.25], ["2026-12", 44.4, 25]]);
@@ -210,7 +227,7 @@ describe("ledger grouped by day, week, month", () => {
     expect(d.settlements).toEqual([{ key: "settled|GBE-FD-0001", code: "GBE-FD-0001", before: false, count: 1, people: 1, total: 40 }]);
     const n7 = groupDetail(groupLedger(l, "day").find(g => g.key === "2026-11-07"));
     expect(n7.company).toMatchObject({ total: 32.35, cards: [{ card: "GBE-CRD-9", sup: 20, total: 20 }], other: [{ branch: "Management", total: 12.35 }] });
-    expect(groupDetail(groupLedger(l, "day").find(g => g.key === "2026-12-05")).settlements[0]).toMatchObject({ before: true, total: 35 });
+    expect(groupDetail(groupLedger(l, "day").find(g => g.key === "2026-11-20")).settlements[0]).toMatchObject({ before: true, total: 35 });   // on its invoice day
   });
 });
 

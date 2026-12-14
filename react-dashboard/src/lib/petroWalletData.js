@@ -37,6 +37,36 @@ export const loadInvoices = () => fetchAll((opts) => sb.from("fuel_invoice_recor
 export const loadAddedHistory = () => fetchAll((opts) => sb.from("fuel_invoice_status_history").select("id,invoice_id,changed_at,old_status,new_status", opts)
   .eq("data_source", PROVIDER).eq("change", "update").eq("new_status", "Added").order("id"));
 
+// The settlement dates set per deduction code (070), oldest first.  Before 070: empty, no error.
+export async function loadSettlementDates() {
+  const r = await fetchAll((opts) => sb.from("petroapp_settlement_dates")
+    .select("id,deduction_code,code_key,settled_on,note,replaces,set_at,set_by_email", opts)
+    .eq("provider", PROVIDER).order("id"));
+  return r.error ? { data: [], error: r.error } : r;
+}
+
+// A deduction code as the database compares it: trimmed, upper case.
+export const codeKey = (code) => String(code ?? "").trim().toUpperCase();
+
+// code key -> the date in force (the newest row), with who set it and how many rows it has.
+export function currentSettlementDates(rows) {
+  const m = new Map();
+  for (const r of rows || []) {
+    const k = r.code_key || codeKey(r.deduction_code);
+    const prev = m.get(k);
+    if (!prev || Number(r.id) > Number(prev.id)) m.set(k, { id: r.id, date: String(r.settled_on).slice(0, 10), note: r.note || "", by: r.set_by_email || "", at: r.set_at, rows: (prev?.rows || 0) + 1 });
+    else prev.rows += 1;
+  }
+  return m;
+}
+
+// The end of the half-month a date falls in: the 15th, or the last day of the month.
+export function halfMonthEnd(d) {
+  const [y, m, day] = String(d).slice(0, 10).split("-").map(Number);
+  if (day <= 15) return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-15`;
+  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+}
+
 // Wallet entries (opening balance, recharges, adjustments), oldest first.  All columns, so
 // opening_correction (069) is read where it exists.
 export const loadEntries = () => fetchAll((opts) => sb.from("petroapp_wallet_entries")
@@ -214,36 +244,62 @@ const money = (n) => Math.round(n * 100) / 100 || 0; // never -0
 const cents = (v) => Math.round(Number(v || 0) * 1000);
 export const sumOf = (list, get = (i) => i.cost) => list.reduce((n, x) => n + cents(get(x)), 0) / 1000 || 0;
 
-// One invoice row with everything the pages need.  settledAt: invoice id -> the last time
-// it became Added (from the history); older settlements use the last edit, "estimated".
-export function prepareInvoices(rows, history = []) {
+// One invoice row with everything the pages need.  The settlement date of a settled invoice
+// ("Added"), first that applies:
+//   1. "set":      the date an admin set for its deduction code (070);
+//   2. "status":   the last time it became Added (status history, from the day 066 ran);
+//   3. "estimate": the end of the half-month (15th or month-end) of the latest settled
+//                  invoice under its code (its own date when it has no code), estimated: true.
+// A set date before the invoice itself keeps the invoice's date and flags settledLate.
+export function prepareInvoices(rows, history = [], dates = []) {
   const settledAt = new Map();
-  for (const h of history) {
+  for (const h of history || []) {
     if (h.old_status === "Added") continue;
     const prev = settledAt.get(h.invoice_id);
     if (!prev || h.changed_at > prev) settledAt.set(h.invoice_id, h.changed_at);
   }
-  return (rows || []).map(r => {
-    const branch = branchLabel(r.branch);
-    const cls = branchClass(r.branch);
-    const nid = clean(r.nid);
-    const useType = clean(r.use_type);
-    const cardType = clean(r.card_type);
-    const kind = invoiceKind(r.status, useType, nid);
-    const card = cls === "card" ? branch : cardType;
-    const personKey = nid ? `nid:${nid}` : `card:${card || "?"}`;
-    const exact = settledAt.get(r.id);
-    const name = clean(r.da_name);
-    return {
-      id: r.id, date: String(r.entry_date).slice(0, 10), invoiceNumber: clean(r.invoice_number) || clean(r.internal_number),
-      fuelType: clean(r.fuel_type), cost: r.cost == null ? 0 : Number(r.cost), noCost: r.cost == null,
-      status: clean(r.status), useType, branch, cls, cardType, card, nid, nidLast4: nid ? nid.slice(-4) : null,
-      name: name && name !== "N/A" ? name : null, userName: clean(r.user_name), code: clean(r.deduction_code), kind,
-      personKey, person: shortHash(personKey),
-      settledOn: kind === "settled" ? notBefore(riyadhDate(exact) || riyadhDate(r.updated_at), String(r.entry_date).slice(0, 10)) : null,
-      estimated: kind === "settled" && !exact,
-    };
-  });
+  const setDates = dates instanceof Map ? dates : currentSettlementDates(dates);
+  const list = (rows || []).map(prepareInvoice);
+  const latest = new Map();   // code key -> latest settled invoice date
+  for (const i of list) {
+    if (i.kind !== "settled" || !i.code) continue;
+    const k = codeKey(i.code);
+    if (!latest.has(k) || i.date > latest.get(k)) latest.set(k, i.date);
+  }
+  for (const i of list) {
+    if (i.kind !== "settled") continue;
+    const k = i.code ? codeKey(i.code) : "";
+    const set = k ? setDates.get(k) : null;
+    const exact = riyadhDate(settledAt.get(i.id));
+    if (set) {
+      i.settledOn = notBefore(set.date, i.date); i.dateSource = "set"; i.settledLate = set.date < i.date;
+    } else if (exact) {
+      i.settledOn = notBefore(exact, i.date); i.dateSource = "status";
+    } else {
+      i.settledOn = halfMonthEnd(k ? latest.get(k) : i.date); i.dateSource = "estimate"; i.estimated = true;
+    }
+  }
+  return list;
+}
+
+function prepareInvoice(r) {
+  const branch = branchLabel(r.branch);
+  const cls = branchClass(r.branch);
+  const nid = clean(r.nid);
+  const useType = clean(r.use_type);
+  const cardType = clean(r.card_type);
+  const kind = invoiceKind(r.status, useType, nid);
+  const card = cls === "card" ? branch : cardType;
+  const personKey = nid ? `nid:${nid}` : `card:${card || "?"}`;
+  const name = clean(r.da_name);
+  return {
+    id: r.id, date: String(r.entry_date).slice(0, 10), invoiceNumber: clean(r.invoice_number) || clean(r.internal_number),
+    fuelType: clean(r.fuel_type), cost: r.cost == null ? 0 : Number(r.cost), noCost: r.cost == null,
+    status: clean(r.status), useType, branch, cls, cardType, card, nid, nidLast4: nid ? nid.slice(-4) : null,
+    name: name && name !== "N/A" ? name : null, userName: clean(r.user_name), code: clean(r.deduction_code), kind,
+    personKey, person: shortHash(personKey),
+    settledOn: null, dateSource: null, estimated: false, settledLate: false,   // filled in by prepareInvoices
+  };
 }
 
 // A settlement is never before the invoice itself (an edit date can be older than a re-dated invoice).
@@ -355,14 +411,25 @@ export function personView(all, person) {
 }
 
 // ---------------------------------------------------------------------------
-// Settlements: per deduction code, the ones settled in the range.
+// Settlements: per deduction code.  A settlement with a known date (set or from the status
+// history) belongs to the period of that date; an estimated one to the period of its
+// invoices ("settled before tracking", never in the period's Advances Settled).
 // ---------------------------------------------------------------------------
+const settledIn = (i, from, to) => i.kind === "settled" && (i.estimated ? i.date >= from && i.date <= to : !!i.settledOn && i.settledOn >= from && i.settledOn <= to);
 export function settlementsView(all, from, to) {
-  const done = all.filter(i => i.kind === "settled" && i.settledOn && i.settledOn >= from && i.settledOn <= to);
-  const rows = [...groupBy(done, i => i.code || "")].map(([code, l]) => ({
-    code, date: l.reduce((m, i) => (i.settledOn > m ? i.settledOn : m), l[0].settledOn), estimated: l.some(i => i.estimated),
-    people: new Set(l.map(i => i.personKey)).size, count: l.length, total: sumOf(l),
-  })).sort((a, b) => b.date.localeCompare(a.date) || a.code.localeCompare(b.code));
+  const done = all.filter(i => settledIn(i, from, to));
+  const rows = [...groupBy(done, i => i.code || "")].map(([code, l]) => {
+    const dates = l.map(i => i.date).sort();
+    const people = [...groupBy(l, i => i.personKey)].sort((a, b) => b[1].length - a[1].length);
+    const p = people[0][1].find(i => i.nid && i.name) || people[0][1][0];
+    return {
+      code, date: l.reduce((m, i) => (i.settledOn > m ? i.settledOn : m), l[0].settledOn), estimated: l.some(i => i.estimated),
+      source: l.some(i => i.estimated) ? "estimate" : l.every(i => i.dateSource === "set") ? "set" : "status",
+      people: people.length, count: l.length, total: sumOf(l), first: dates[0], last: dates[dates.length - 1],
+      person: { name: p.name, nid: p.nid, nidLast4: p.nidLast4, card: p.card, cardOnly: !p.nid, useType: p.useType },
+      cards: [...new Set(l.map(i => i.card).filter(Boolean))], invoices: l,
+    };
+  }).sort((a, b) => b.date.localeCompare(a.date) || a.code.localeCompare(b.code, "en", { numeric: true }));
   return { rows, total: sumOf(rows, (r) => r.total), count: done.length };
 }
 export const codeInvoices = (all, code) => all.filter(i => i.kind === "settled" && (i.code || "") === code)
@@ -425,6 +492,8 @@ export function attentionItems({ lastCheck, advances, all }) {
   if (noCost) items.push({ key: "noCost", tone: "warn", to: "/fuel-invoice/invoices", n: noCost });
   const noCode = all.filter(i => i.kind === "settled" && !i.code);
   if (noCode.length) items.push({ key: "noCode", tone: "warn", to: "/fuel-invoice/invoices", n: noCode.length, amount: sumOf(noCode) });
+  const late = all.filter(i => i.settledLate);
+  if (late.length) items.push({ key: "settledLate", tone: "warn", to: "settlements", n: late.length, codes: new Set(late.map(i => codeKey(i.code))).size });
   const codeNotAdded = all.filter(i => i.code && i.kind !== "settled");
   if (codeNotAdded.length) items.push({ key: "codeNotAdded", tone: "warn", to: "/fuel-invoice/invoices", n: codeNotAdded.length, amount: sumOf(codeNotAdded) });
   const unclass = all.filter(i => i.kind === "unclassified");
@@ -435,10 +504,12 @@ export function attentionItems({ lastCheck, advances, all }) {
 // ---------------------------------------------------------------------------
 // Accounting statement.  Only "Not Required" is company cost; every advance (Being
 // Processed, waiting, SUP Use, Added) is a receivable from the day it was fuelled until
-// the day it was settled (Added).  Settlements from before the status history started
-// ("estimated" dates) are their own group, never in the period's Settled.
+// the day it was settled.  A settlement whose date is only estimated (none set, none in the
+// status history) is never open on any day: it counts in Issued and in "settled before
+// tracking" of the period of its invoice, so it never moves the advances balance.  Once a
+// real date is set it is open until that date and settled in that date's period.
 // ---------------------------------------------------------------------------
-const openOn = (i, d) => isAdvance(i.kind) && i.date <= d && !(i.settledOn && i.settledOn <= d);
+const openOn = (i, d) => isAdvance(i.kind) && !i.estimated && i.date <= d && !(i.settledOn && i.settledOn <= d);
 // What was owed at the end of day d.
 export const advancesOpenOn = (all, d) => sumOf(all.filter(i => openOn(i, d)));
 const sameCents = (a, b) => cents(a) === cents(b);
@@ -449,9 +520,10 @@ function statementBalanceOn(statement, d) {
   return bal;
 }
 
-// Settled in from..to, split: tracked (exact date) and before tracking started (estimated).
+// Settled in from..to, split: tracked (a known date in the range) and before tracking started
+// (date estimated; by the invoice's own date).
 export function settledInRange(all, from, to) {
-  const done = all.filter(i => i.kind === "settled" && i.settledOn && i.settledOn >= from && i.settledOn <= to);
+  const done = all.filter(i => settledIn(i, from, to));
   return { tracked: done.filter(i => !i.estimated), before: done.filter(i => i.estimated) };
 }
 
@@ -483,7 +555,8 @@ export function accountingView({ all, statement, from, to, loadedTo }) {
 
 // Every movement as a row, oldest first, with the wallet's running balance and what is
 // owed in advances.  Debit/credit: the wallet's, except settlement rows (Advances Receivable).
-// "settledBefore": settled before tracking started (estimated date), its own type and total.
+// "settledBefore": settled before tracking started (estimated date), its own type and total,
+// on the invoice's own date (right after it, so the advances balance does not move).
 const LEDGER_ORDER = { opening: 0, recharge: 1, adjustment: 1, company: 2, advance: 2, unclassified: 2, service: 2, settled: 3, settledBefore: 3 };
 const isSettlement = (r) => r.type === "settled" || r.type === "settledBefore";
 export function walletLedger({ all, statement, from, to, opening, advancesStart }) {
@@ -506,7 +579,7 @@ export function walletLedger({ all, statement, from, to, opening, advancesStart 
   }
   const done = settledInRange(all, from, to);
   for (const [type, list] of [["settled", done.tracked], ["settledBefore", done.before]]) for (const i of list) {
-    rows.push({ key: `s${i.id}`, date: i.settledOn, type, ref: i.invoiceNumber || "", code: i.code, inv: i, credit: i.cost || null, debit: null });
+    rows.push({ key: `s${i.id}`, date: type === "settledBefore" ? i.date : i.settledOn, type, ref: i.invoiceNumber || "", code: i.code, inv: i, credit: i.cost || null, debit: null });
   }
   rows.sort((a, b) => a.date.localeCompare(b.date) || LEDGER_ORDER[a.type] - LEDGER_ORDER[b.type] || String(a.ref).localeCompare(String(b.ref)));
   let bal = cents(opening); let adv = cents(advancesStart);
