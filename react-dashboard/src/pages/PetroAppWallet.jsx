@@ -10,6 +10,7 @@ import {
 } from "../components/PetroWalletDialogs";
 import { PetroServiceDialog } from "../components/PetroServiceDialog";
 import { PetroSettlementDateDialog } from "../components/PetroSettlementDateDialog";
+import { PetroSettlementSheetDialog } from "../components/PetroSettlementSheetDialog";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 import { PETRO_WALLET_CHANGED, fmtDate, isNotInstalled, loadChecks, loadPetroWallet, petroWalletErrorMessage } from "../lib/petroWallet";
@@ -159,6 +160,7 @@ export default function PetroAppWallet() {
       {dialog?.type === "reconcile" && <PetroReconcileDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "threshold" && <PetroThresholdDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "settlementDate" && <PetroSettlementDateDialog code={dialog.kind} all={data?.all || []} dates={data?.settlementDates || []} summary={s} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.type === "settlementSheet" && <PetroSettlementSheetDialog mode={dialog.kind} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "editRecharge" && <PetroRechargeEditDialog entry={dialog.kind} summary={s} checks={data?.checks || []} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "entryHistory" && <PetroEntryHistoryDialog entry={dialog.kind} history={(data?.history || []).filter(h => h.entry_id === dialog.kind.id)} onClose={() => setDialog(null)} />}
       {dialog?.type === "service" && <PetroServiceDialog summary={s} entries={data?.entries || []} cards={cardCodes(data?.all)} onClose={() => setDialog(null)} onDone={done} />}

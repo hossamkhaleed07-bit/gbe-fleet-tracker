@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, Maximize2, X, ChevronDown, Download } from "lucide-react";
+import { Search, Maximize2, X, ChevronDown, Download, FileSpreadsheet } from "lucide-react";
 import { DataSheetGrid, keyColumn, textColumn, floatColumn, createTextColumn, createContextMenuComponent, renderContextMenuItem } from "react-datasheet-grid";
 import "react-datasheet-grid/dist/style.css";
 import HeroPortal from "./HeroPortal";
@@ -15,6 +15,7 @@ import { STAT_KEYS, buildClipboardTable, writeClipboard, stripPastedHeadingRow }
 import { computeAutofitWidth, loadStoredColumnWidths, saveStoredColumnWidths, MIN_WIDTH, MAX_WIDTH } from "../lib/fuelInvoiceColumnWidths";
 import { WALLET_060_ENABLED, loadInvoiceWalletState, walletError } from "../lib/wallet";
 import { ReverseInvoiceDialog } from "./WalletDialogs";
+import { PetroSettlementSheetDialog } from "./PetroSettlementSheetDialog";
 import "../wallet.css";
 
 // Right-click menu: the grid's own items plus "Copy with headers" right after "Copy".
@@ -372,6 +373,7 @@ export default function FuelInvoiceGrid() {
   const { isAdmin } = useAuth();
   const { showToast } = useToast();
   const [exporting, setExporting] = useState(false);
+  const [settlementSheet, setSettlementSheet] = useState(false);
   const gridWrapRef = useRef(null);
   const { t } = useLang();
   const tRef = useRef(t);
@@ -1171,6 +1173,12 @@ export default function FuelInvoiceGrid() {
             <Download size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
             {exporting ? "Exporting…" : "Export to Excel"}
           </button>
+          {isAdmin && (
+            <button className="btn pill-add-btn" onClick={() => setSettlementSheet(true)} title="Half-month advances settlement: export the sheet, import the deduction codes">
+              <FileSpreadsheet size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
+              Settlement sheet
+            </button>
+          )}
           <span style={{ flex: 1 }} />
           <div className="pill-search">
             <span className="pill-search-ic"><Search size={14} /></span>
@@ -1178,6 +1186,8 @@ export default function FuelInvoiceGrid() {
           </div>
         </div>
       </HeroPortal>
+
+      {settlementSheet && <PetroSettlementSheetDialog onClose={() => setSettlementSheet(false)} onDone={() => setSettlementSheet(false)} />}
 
       <DataSheetGrid
         value={displayRows}

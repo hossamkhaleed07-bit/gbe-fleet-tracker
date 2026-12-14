@@ -3,7 +3,7 @@
 // estimated and it sits in its own group ("settled before tracking"), never in the period's
 // settled total.  Also the reconciliations page (balance in the app against ours).
 import { useNavigate, useParams } from "react-router-dom";
-import { CalendarCheck, Scale } from "lucide-react";
+import { CalendarCheck, FileSpreadsheet, Scale, Upload } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtDate, fmtMoney } from "../../lib/petroWallet";
 import { downloadSettlementsWorkbook } from "../../lib/petroSettlements";
@@ -33,6 +33,19 @@ function SetDateButton({ code, label }) {
   );
 }
 
+// The half-month settlement sheet (071): export it, then import the filled codes.
+function SheetButtons() {
+  const { t } = useLang();
+  const { isAdmin, openDialog } = useWallet();
+  if (!isAdmin) return null;
+  return (
+    <>
+      <button type="button" className="btn pw-export" onClick={() => openDialog("settlementSheet", "export")}><FileSpreadsheet size={15} /> {t("petroWallet.pg.sheet.exportBtn")}</button>
+      <button type="button" className="btn pw-export" onClick={() => openDialog("settlementSheet", "import")}><Upload size={15} /> {t("petroWallet.pg.sheet.importBtn")}</button>
+    </>
+  );
+}
+
 export default function PetroWalletSettlements() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
@@ -49,6 +62,7 @@ export default function PetroWalletSettlements() {
   return (
     <>
       <DetailHead title={t("petroWallet.pg.set.title")} sub={t("petroWallet.pg.set.sub")} onExport={exportXlsx} exportDisabled={!v.rows.length && !vb.rows.length}>
+        <SheetButtons />
         <SetDateButton label />
       </DetailHead>
       {[v, vb].map((g, gi) => (gi === 1 && !g.rows.length) ? null : (
