@@ -9,10 +9,11 @@ import {
   PetroEntryDialog, PetroEntryHistoryDialog, PetroImportDialog, PetroRechargeEditDialog, PetroReconcileDialog, PetroThresholdDialog,
 } from "../components/PetroWalletDialogs";
 import { PetroServiceDialog } from "../components/PetroServiceDialog";
+import { PetroSettlementDateDialog } from "../components/PetroSettlementDateDialog";
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 import { PETRO_WALLET_CHANGED, fmtDate, isNotInstalled, loadChecks, loadPetroWallet, petroWalletErrorMessage } from "../lib/petroWallet";
-import { PRESETS, loadAddedHistory, loadEntries, loadEntryHistory, loadInvoices, loadServices, prepareInvoices, presetRange, walletRange } from "../lib/petroWalletData";
+import { PRESETS, loadAddedHistory, loadEntries, loadEntryHistory, loadInvoices, loadServices, loadSettlementDates, prepareInvoices, presetRange, walletRange } from "../lib/petroWalletData";
 import { BASE } from "./petroWallet/shared";
 import "../wallet.css";
 
@@ -38,7 +39,8 @@ export default function PetroAppWallet() {
   // is null (or the previous list, on a refresh) and the pages that need them wait.
   const load = useCallback(async () => {
     setLoading(true);
-    const invoices = Promise.all([loadInvoices(), loadAddedHistory()]);
+    // settlement dates set per deduction code (070): empty if they cannot be read yet
+    const invoices = Promise.all([loadInvoices(), loadAddedHistory(), loadSettlementDates()]);
     const [w, c, e, sv, h] = await Promise.all([loadPetroWallet(), loadChecks(), loadEntries(), loadServices(), loadEntryHistory()]);
     const err = w.error || c.error || e.error;
     if (err) { setLoading(false); setError(err); return; }
@@ -48,10 +50,10 @@ export default function PetroAppWallet() {
     setData(d => ({ summary: w.summary, statement: w.statement, checks: c.data || [], entries: e.data || [], services: sv.data || [], servicesError: sv.error || null,
       history: h.data || [], all: d?.all ?? null }));
     window.dispatchEvent(new Event(PETRO_WALLET_CHANGED)); // the bell re-checks the low-balance alert
-    const [inv, hist] = await invoices;
+    const [inv, hist, sd] = await invoices;
     setLoading(false);
     if (inv.error || hist.error) { setError(inv.error || hist.error); return; }
-    setData(d => ({ ...d, all: prepareInvoices(inv.data, hist.data) }));
+    setData(d => ({ ...d, all: prepareInvoices(inv.data, hist.data, sd.data), settlementDates: sd.data || [] }));
   }, []);
   useEffect(() => { if (canRead) load(); }, [load, canRead]);
 
@@ -156,6 +158,7 @@ export default function PetroAppWallet() {
       {dialog?.type === "import" && <PetroImportDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "reconcile" && <PetroReconcileDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "threshold" && <PetroThresholdDialog summary={s} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog?.type === "settlementDate" && <PetroSettlementDateDialog code={dialog.kind} all={data?.all || []} dates={data?.settlementDates || []} summary={s} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "editRecharge" && <PetroRechargeEditDialog entry={dialog.kind} summary={s} checks={data?.checks || []} onClose={() => setDialog(null)} onDone={done} />}
       {dialog?.type === "entryHistory" && <PetroEntryHistoryDialog entry={dialog.kind} history={(data?.history || []).filter(h => h.entry_id === dialog.kind.id)} onClose={() => setDialog(null)} />}
       {dialog?.type === "service" && <PetroServiceDialog summary={s} entries={data?.entries || []} cards={cardCodes(data?.all)} onClose={() => setDialog(null)} onDone={done} />}

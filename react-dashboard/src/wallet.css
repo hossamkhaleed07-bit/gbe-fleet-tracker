@@ -515,3 +515,8 @@
 .pw-icon-btn:hover { background: var(--surface-2); color: var(--text); }
 .pw-history td { vertical-align: top; }
 .pw-history td:last-child { white-space: normal; min-width: 16rem; }
+
+/* settlement dates (070) */
+.pw-settle-preview { max-height: 16rem; overflow: auto; }
+.pw-settle-preview .pw-row-bad td { background: var(--c-red-bg); }
+.pw-settle-now { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: 0 0 0.5rem; }

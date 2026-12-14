@@ -24,6 +24,9 @@ export const ERROR_CODES = [
   // editing a recharge (069)
   "PETRO_WALLET_ONLY_RECHARGE_EDITABLE", "PETRO_WALLET_EDIT_NOTHING_CHANGED", "PETRO_WALLET_EDIT_BAD_FIELD",
   "PETRO_WALLET_ENTRY_NOT_FOUND", "PETRO_WALLET_NOT_OPENING_CORRECTION",
+  // settlement dates per deduction code (070)
+  "PETRO_WALLET_CODE_REQUIRED", "PETRO_WALLET_CODE_RANGE_PREFIX", "PETRO_WALLET_CODE_RANGE_ORDER", "PETRO_WALLET_CODE_RANGE_TOO_BIG",
+  "PETRO_WALLET_SETTLEMENT_NO_CODES", "PETRO_WALLET_SETTLEMENT_BEFORE_INVOICE",
   // service invoices (068)
   "PETRO_SERVICE_RECEIPT_REQUIRED", "PETRO_SERVICE_BAD_VALUE", "PETRO_SERVICE_BAD_TYPE", "PETRO_SERVICE_VEHICLE_REQUIRED",
   "PETRO_SERVICE_VEHICLE_NOT_FOUND", "PETRO_SERVICE_ODOMETER_REQUIRED", "PETRO_SERVICE_PROJECT_REQUIRED", "PETRO_SERVICE_DUPLICATE_RECEIPT",
@@ -101,6 +104,11 @@ export const editRecharge = (entryId, changes, reason) =>
 // An adjustment on the opening date that corrects the opening balance (069).
 export const addOpeningCorrection = (amount, note) =>
   sb.rpc("petroapp_wallet_add_opening_correction", { p_amount: amount, p_note: note, p_provider: PROVIDER });
+
+// The real settlement date of one deduction code, or of a range of codes (070).  toCode empty:
+// one code.  Returns { set, unchanged, missing }.
+export const setSettlementDate = (fromCode, toCode, date, note) =>
+  sb.rpc("petroapp_wallet_set_settlement_date", { p_from_code: fromCode, p_to_code: toCode || null, p_date: date, p_note: note || null, p_provider: PROVIDER });
 
 export const saveCheck = (appBalance, note) => sb.rpc("petroapp_wallet_save_check", { p_app_balance: appBalance, p_note: note || null, p_provider: PROVIDER });
 

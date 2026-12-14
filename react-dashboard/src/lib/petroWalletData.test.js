@@ -69,10 +69,11 @@ const ALL = prepareInvoices(RAW, HISTORY);
 const NOV = ALL.filter(i => i.date >= "2026-11-01" && i.date <= "2026-11-30");
 
 describe("prepared invoices", () => {
-  it("settlement date from the history (Riyadh day), otherwise the last edit, estimated", () => {
+  it("settlement date from the history (Riyadh day), otherwise estimated (not the last edit)", () => {
     const b2 = ALL.find(i => i.id === "b2");
-    expect(b2).toMatchObject({ kind: "settled", settledOn: "2026-12-02", estimated: false, branch: "GBE-CRD-23", card: "GBE-CRD-23" });
-    expect(prepareInvoices([RAW[3]])[0]).toMatchObject({ settledOn: "2026-11-20", estimated: true });
+    expect(b2).toMatchObject({ kind: "settled", settledOn: "2026-12-02", estimated: false, dateSource: "status", branch: "GBE-CRD-23", card: "GBE-CRD-23" });
+    // last edit 20 Nov is ignored: end of the half-month of the invoice (5 Nov)
+    expect(prepareInvoices([RAW[3]])[0]).toMatchObject({ settledOn: "2026-11-15", estimated: true, dateSource: "estimate" });
   });
   it("the person: the NID, otherwise the card; the link id is never the NID", () => {
     const a2 = ALL.find(i => i.id === "a2");
@@ -144,7 +145,8 @@ describe("settlements", () => {
   it("per deduction code, by settlement date in the range", () => {
     expect(settlementsView(ALL, "2026-11-16", "2026-11-30").rows).toEqual([]);
     const v = settlementsView(ALL, "2026-12-01", "2026-12-15");
-    expect(v.rows).toEqual([{ code: "GBE-FD-LON-0001", date: "2026-12-02", estimated: false, people: 1, count: 1, total: 40 }]);
+    expect(v.rows).toMatchObject([{ code: "GBE-FD-LON-0001", date: "2026-12-02", estimated: false, source: "status", people: 1, count: 1, total: 40,
+      first: "2026-11-05", last: "2026-11-05", person: { name: "Sami R.", nidLast4: "0022", card: "GBE-CRD-23" }, cards: ["GBE-CRD-23"] }]);
     expect(codeInvoices(ALL, "GBE-FD-LON-0001").map(i => i.id)).toEqual(["b2"]);
   });
 });

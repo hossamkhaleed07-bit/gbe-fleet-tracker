@@ -1,37 +1,56 @@
 // Settlements: per deduction code settled in the range, totals only; a code opens its
-// invoices.  Also the reconciliations page (balance in the app against ours).
+// invoices.  A code's real settlement date is set here (admins, 070); until then its date is
+// estimated and it sits in its own group ("settled before tracking"), never in the period's
+// settled total.  Also the reconciliations page (balance in the app against ours).
 import { useNavigate, useParams } from "react-router-dom";
-import { Scale } from "lucide-react";
+import { CalendarCheck, Scale } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtDate, fmtMoney } from "../../lib/petroWallet";
-import { codeInvoices, settlementsView } from "../../lib/petroWalletData";
-import { DetailHead, Empty, InvoiceTable, exportInvoices, rowLink, useWallet, WaitForInvoices } from "./shared";
+import { downloadSettlementsWorkbook } from "../../lib/petroSettlements";
+import { codeInvoices, codeKey, settlementsView } from "../../lib/petroWalletData";
+import { riyadhStamp } from "../../lib/petroWalletEditHistory";
+import { DetailHead, Empty, InvoiceTable, Person, exportInvoices, rowLink, useWallet, WaitForInvoices } from "./shared";
 
 const NO_CODE = "_none"; // the URL of settled invoices with no deduction code
+const riyadhNow = () => `${riyadhStamp(new Date().toISOString())} (Riyadh)`;
+
+// "estimated" / "set" next to a settlement date.
+function DateSource({ source }) {
+  const { t } = useLang();
+  if (source === "estimate") return <span className="pw-pill pw-pill-sm warn" title={t("petroWallet.pg.estimatedHint")}>{t("petroWallet.pg.estimated")}</span>;
+  if (source === "set") return <span className="pw-pill pw-pill-sm ok">{t("petroWallet.pg.set.source.set")}</span>;
+  return null;
+}
+
+function SetDateButton({ code, label }) {
+  const { t } = useLang();
+  const { isAdmin, openDialog } = useWallet();
+  if (!isAdmin) return null;
+  if (label) return <button type="button" className="btn pw-export" onClick={() => openDialog("settlementDate", code || "")}><CalendarCheck size={15} /> {t("petroWallet.pg.set.setDate")}</button>;
+  return (
+    <button type="button" className="pw-icon-btn" title={t("petroWallet.pg.set.setDate")} aria-label={`${t("petroWallet.pg.set.setDate")} ${code}`}
+      onClick={(e) => { e.stopPropagation(); openDialog("settlementDate", code); }}><CalendarCheck size={14} /></button>
+  );
+}
 
 export default function PetroWalletSettlements() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
-  const { all, range, link } = useWallet();
+  const { all, range, link, isAdmin, userEmail } = useWallet();
   if (!all) return <WaitForInvoices title={t("petroWallet.pg.set.title")} />;
-  // Settled before the status history started (estimated date): their own group, not in the total.
+  // Settled with an estimated date: their own group (by the invoices' period), not in the total.
   const v = settlementsView(all.filter(i => !i.estimated), range.from, range.to);
   const vb = settlementsView(all.filter(i => i.estimated), range.from, range.to);
   const day = (d) => fmtDate(d, lang);
+  const span = (r) => (r.first === r.last ? day(r.first) : `${day(r.first)} – ${day(r.last)}`);
 
-  function exportXlsx() {
-    const cols = [
-      { key: "code", header: t("petroWallet.pg.set.code"), width: 22 }, { key: "date", header: t("petroWallet.pg.set.date"), width: 12 },
-      { key: "estimated", header: t("petroWallet.pg.estimated"), width: 10 }, { key: "people", header: t("petroWallet.pg.set.people"), width: 9 },
-      { key: "count", header: t("petroWallet.pg.cost.invoices"), width: 9 }, { key: "total", header: t("petroWallet.pg.set.total"), money: true },
-    ];
-    const rows = [...v.rows, ...vb.rows].map(r => ({ code: r.code || t("petroWallet.pg.set.noCode"), date: r.date, estimated: r.estimated ? "✓" : "", people: r.people, count: r.count, total: r.total }));
-    downloadXlsx(`${t("petroWallet.pg.set.fileName")}-${range.from}_${range.to}.xlsx`, "Settlements", cols, rows);
-  }
+  const exportXlsx = () => downloadSettlementsWorkbook({ tracked: v, before: vb }, { from: range.from, to: range.to, by: userEmail, at: riyadhNow(), isAdmin });
 
   return (
     <>
-      <DetailHead title={t("petroWallet.pg.set.title")} sub={t("petroWallet.pg.set.sub")} onExport={exportXlsx} exportDisabled={!v.rows.length && !vb.rows.length} />
+      <DetailHead title={t("petroWallet.pg.set.title")} sub={t("petroWallet.pg.set.sub")} onExport={exportXlsx} exportDisabled={!v.rows.length && !vb.rows.length}>
+        <SetDateButton label />
+      </DetailHead>
       {[v, vb].map((g, gi) => (gi === 1 && !g.rows.length) ? null : (
       <section className="pw-card" key={gi}>
         {gi === 1 && <header className="pw-card-head"><div><h3>{t("petroWallet.pg.acc.beforeTitle")}</h3><p>{t("petroWallet.pg.acc.beforeSub")}</p></div></header>}
@@ -40,24 +59,29 @@ export default function PetroWalletSettlements() {
             <table className="pw-table">
               <thead><tr>
                 <th>{t("petroWallet.pg.set.code")}</th>
+                <th>{t("petroWallet.pg.set.people")}</th>
+                <th>{t("petroWallet.pg.set.invoiceDates")}</th>
                 <th>{t("petroWallet.pg.set.date")}</th>
-                <th className="num-cell">{t("petroWallet.pg.set.people")}</th>
                 <th className="num-cell">{t("petroWallet.pg.set.total")}</th>
+                {isAdmin && <th aria-label={t("petroWallet.pg.set.setDate")} />}
               </tr></thead>
               <tbody>
                 {g.rows.map(r => (
                   <tr key={r.code || NO_CODE} {...rowLink(() => navigate(link(`settlements/${encodeURIComponent(r.code || NO_CODE)}`)))}>
                     <td>{r.code ? <span className="pw-code" dir="ltr">{r.code}</span> : <span className="pw-pill warn">{t("petroWallet.pg.set.noCode")}</span>}
                       <span className="pw-age">{t("petroWallet.pg.inv.count", { n: r.count })}</span></td>
-                    <td className="pw-nowrap">{day(r.date)}{r.estimated && <span className="pw-pill pw-pill-sm" title={t("petroWallet.pg.estimatedHint")}>{t("petroWallet.pg.estimated")}</span>}</td>
-                    <td className="num-cell">{r.people}</td>
+                    <td>{r.people > 1 ? t("petroWallet.pg.set.peopleN", { n: r.people }) : <Person p={r.person} />}</td>
+                    <td className="pw-nowrap muted">{span(r)}</td>
+                    <td className="pw-nowrap">{day(r.date)}<DateSource source={r.source} /></td>
                     <td className="num-cell"><b>{fmtMoney(r.total)}</b></td>
+                    {isAdmin && <td>{r.code && <SetDateButton code={r.code} />}</td>}
                   </tr>
                 ))}
               </tbody>
               <tfoot><tr>
-                <td colSpan={3}>{t("petroWallet.pg.total")} · {t("petroWallet.pg.set.codes", { n: g.rows.length })}</td>
+                <td colSpan={4}>{t("petroWallet.pg.total")} · {t("petroWallet.pg.set.codes", { n: g.rows.length })}</td>
                 <td className="num-cell">{fmtMoney(g.total)}</td>
+                {isAdmin && <td />}
               </tr></tfoot>
             </table>
           </div>
@@ -70,16 +94,50 @@ export default function PetroWalletSettlements() {
 }
 
 export function PetroWalletCode() {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { code: raw } = useParams();
   const code = raw === NO_CODE ? "" : raw;
-  const { all } = useWallet();
+  const { all, settlementDates } = useWallet();
   if (!all) return <WaitForInvoices title={code ? <span dir="ltr">{code}</span> : t("petroWallet.pg.set.noCode")} back="settlements" />;
   const list = codeInvoices(all, code);
+  const log = code ? (settlementDates || []).filter(d => (d.code_key || codeKey(d.deduction_code)) === codeKey(code)).sort((a, b) => Number(b.id) - Number(a.id)) : [];
+  const first = list[0];
   return (
     <>
       <DetailHead noRange title={code ? <span dir="ltr">{code}</span> : t("petroWallet.pg.set.noCode")} sub={t("petroWallet.pg.set.codeSub")} back="settlements"
-        onExport={() => exportInvoices(t, `${code || "no-code"}.xlsx`, list)} exportDisabled={!list.length} />
+        onExport={() => exportInvoices(t, `${code || "no-code"}.xlsx`, list)} exportDisabled={!list.length}>
+        {code && list.length > 0 && <SetDateButton code={code} label />}
+      </DetailHead>
+      {code && first && (
+        <section className="pw-card">
+          <p className="pw-settle-now">
+            <b>{t("petroWallet.pg.set.date")}:</b> {fmtDate(first.settledOn, lang)}<DateSource source={first.dateSource} />
+            {first.dateSource === "set" && log[0] && <span className="muted"> · {t("petroWallet.pg.set.setBy", { by: log[0].set_by_email || "—", at: riyadhStamp(log[0].set_at) })}</span>}
+          </p>
+          {first.dateSource === "estimate" && <p className="wlt-note">{t("petroWallet.pg.estimatedHint")}</p>}
+          <h4>{t("petroWallet.pg.set.log")}</h4>
+          {!log.length ? <p className="muted">{t("petroWallet.pg.set.logEmpty")}</p> : (
+            <div className="pw-table-wrap">
+              <table className="pw-table pw-history">
+                <thead><tr>
+                  <th>{t("petroWallet.pg.set.logWhen")}</th><th>{t("petroWallet.pg.set.logWho")}</th>
+                  <th>{t("petroWallet.pg.set.logDate")}</th><th>{t("petroWallet.pg.set.logNote")}</th>
+                </tr></thead>
+                <tbody>
+                  {log.map((d, n) => (
+                    <tr key={d.id}>
+                      <td className="pw-nowrap" dir="ltr">{riyadhStamp(d.set_at)}</td>
+                      <td dir="ltr">{d.set_by_email || "—"}</td>
+                      <td className="pw-nowrap">{fmtDate(d.settled_on, lang)}{n > 0 && <span className="pw-pill pw-pill-sm">{t("petroWallet.pg.set.replaced")}</span>}</td>
+                      <td>{d.note || ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
       <section className="pw-card">
         <InvoiceTable list={list} show={["branch", "person", "settledOn"]} />
       </section>
