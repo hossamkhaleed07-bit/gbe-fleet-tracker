@@ -6,6 +6,7 @@ export const COLUMNS = [
   { key: "source", label: "Data Source" },
   { key: "branch", label: "Branch" },
   { key: "use", label: "Use type" },
+  { key: "project", label: "Project" },
   { key: "fuel", label: "Type of Fuel" },
   { key: "count", label: "Count of Invoice", num: true },
   { key: "amount", label: "Total Amount", num: true, money: true },
@@ -119,11 +120,20 @@ export function incompleteCount(rows, selectedBranches) {
   return n;
 }
 
+// The project a row belongs to, only for these use types (every other use type: none, "—"):
+//   GBE Vehicle: the invoice's branch (ADM, LMS, ...); LH use: always ADM.
+export function projectFor(use, branch) {
+  const u = String(use ?? "").trim().toLowerCase();
+  if (u === "gbe vehicle") return blank(branch);
+  if (u === "lh use") return "ADM";
+  return NO_VALUE;
+}
+
 export const MISSING_TIPS = { use: "Use type is missing", fuel: "Type of fuel is missing", branch: "Branch is missing" };
 
 // ---- aggregation ----
 // Lines drawn identically by the screen table, the Excel export and the printout:
-//   { type: "row", n, source, branch?, use, fuel, count, amount, vat, cost, missing: ["use"|"fuel"|"branch"...] }
+//   { type: "row", n, source, branch?, use, project, fuel, count, amount, vat, cost, missing: ["use"|"fuel"|"branch"...] }
 //   { type: "branchTotal", source, branch, count, amount, vat, cost }   (branch breakdown only)
 //   { type: "sourceTotal", source, count, amount, vat, cost }
 //   { type: "grand", count, amount, vat, cost }
@@ -135,9 +145,10 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
     if (!inBranches(r, selectedBranches)) continue;
     const branch = blank(r.branch);
     const source = blank(r.data_source), use = blank(r.use_type), fuel = blank(r.fuel_type);
-    const key = (byBranch ? [source, branch, use, fuel] : [source, use, fuel]).join("|");
+    const project = projectFor(r.use_type, r.branch);
+    const key = (byBranch ? [source, branch, use, project, fuel] : [source, use, project, fuel]).join("|");
     let g = groups.get(key);
-    if (!g) groups.set(key, g = { type: "row", source, branch: byBranch ? branch : undefined, use, fuel, count: 0, amount: 0, vat: 0, cost: 0, missing: [] });
+    if (!g) groups.set(key, g = { type: "row", source, branch: byBranch ? branch : undefined, use, project, fuel, count: 0, amount: 0, vat: 0, cost: 0, missing: [] });
     const cost = Number(r.cost) || 0;
     const calc = computeAmountVat(cost);
     g.count += 1;
@@ -153,7 +164,7 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
     if (g.fuel === NO_VALUE) g.missing.push("fuel");
     if (byBranch && g.branch === NO_VALUE) g.missing.push("branch");
   }
-  if (q) list = list.filter(g => [g.source, g.branch, g.use, g.fuel].some(v => v && v.toLowerCase().includes(q)));
+  if (q) list = list.filter(g => [g.source, g.branch, g.use, g.project, g.fuel].some(v => v && v.toLowerCase().includes(q)));
 
   const dir = sort?.dir === "desc" ? -1 : 1;
   const cmpBy = (key) => (a, b) => {
@@ -165,7 +176,7 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
   const order = (key) => (sort?.key === key ? cmpBy(key) : natural(key));
   const rowCmp = (a, b) => {
     if (sort && !["source", "branch"].includes(sort.key)) return cmpBy(sort.key)(a, b);
-    return natural("use")(a, b) || natural("fuel")(a, b);
+    return natural("use")(a, b) || natural("fuel")(a, b) || natural("project")(a, b);
   };
 
   const bySource = new Map();
