@@ -506,6 +506,10 @@
 .pw-svc-open { display: grid; gap: 0.5rem; padding: 0.4rem 0.2rem; }
 .pw-svc-detail { font-size: 0.8rem; }
 
+/* Accounting: cost by project and card, one table */
+.pw-cost-table tr.pw-sum-row td { font-weight: 800; background: color-mix(in srgb, var(--accent) 5%, transparent); }
+.pw-cost-table th, .pw-cost-table td { white-space: nowrap; }
+
 /* editing a recharge (069) */
 .wlt-warn { padding: 0.55rem 0.8rem; border-radius: 10px; background: var(--c-orange-bg); color: var(--c-orange-ink); font-weight: 600; }
 .pw-edited { border: 0; cursor: pointer; background: var(--c-orange-bg); color: var(--c-orange-ink); font: inherit; font-size: 0.68rem; font-weight: 700; }
