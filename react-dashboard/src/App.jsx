@@ -35,6 +35,7 @@ const FuelApproval = lazy(() => import("./pages/FuelApproval"));
 const FuelMissingForm = lazy(() => import("./pages/FuelMissingForm"));
 const AutomaticFuel = lazy(() => import("./pages/AutomaticFuel"));
 const FuelInvoices = lazy(() => import("./pages/FuelInvoices"));
+const DaDirectory = lazy(() => import("./pages/DaDirectory"));
 const FuelUsageReport = lazy(() => import("./pages/FuelUsageReport"));
 const OilChanges = lazy(() => import("./pages/OilChanges"));
 const WalletOverview = lazy(() => import("./pages/WalletOverview"));
@@ -102,6 +103,7 @@ export default function App() {
                 <Route path="/automatic-fuel" element={<AutomaticFuel />} />
                 <Route path="/fuel-invoice/invoices" element={<FuelInvoices />} />
                 <Route path="/fuel-invoice/usage-report" element={<FuelUsageReport />} />
+                <Route path="/fuel-invoice/da-directory" element={<DaDirectory />} />
                 <Route path="/fuel-invoice/wallet" element={<WalletOverview />} />
                 <Route path="/fuel-invoice/petroapp-wallet" element={<PetroAppWallet />}>{petroWalletRoutes()}</Route>
                 {/* old addresses keep working */}

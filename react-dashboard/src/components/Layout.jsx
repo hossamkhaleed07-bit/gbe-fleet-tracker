@@ -5,7 +5,7 @@ import { notifyNavigated } from "../lib/viewTransition";
 import {
   LayoutDashboard, FileText, FolderOpen, CalendarDays, GitCompareArrows, MapPin, TrendingUp, Gauge,
   Truck, IdCard, Fuel, ThumbsUp, TriangleAlert, RefreshCw, Globe, LogOut, ChevronDown, Menu, ClipboardList,
-  Receipt, BarChart3, Droplets, Sun, Moon, Wallet,
+  Receipt, BarChart3, Droplets, Sun, Moon, Wallet, Contact,
 } from "lucide-react";
 import { useTheme } from "../contexts/ThemeContext";
 import { useAuth } from "../contexts/AuthContext";
@@ -52,6 +52,7 @@ export default function Layout() {
     { to: "/fuel-invoice/usage-report", icon: <BarChart3 size={17} />, label: "Usage Report", key: "fuel-invoice-usage-report" },
     { to: "/fuel-invoice/wallet", icon: <Wallet size={17} />, label: t("wallet.nav"), key: "fuel-invoice-wallet" },
     { to: "/fuel-invoice/petroapp-wallet", icon: <Fuel size={17} />, label: t("petroWallet.nav"), key: "fuel-invoice-petroapp-wallet", adminOrFleet: true },
+    { to: "/fuel-invoice/da-directory", icon: <Contact size={17} />, label: t("daDirectory.nav"), key: "fuel-invoice-da-directory", adminOrFleet: true },
   ];
   // A viewer sees only the read-only wallet in this group; the PetroApp wallet (066)
   // is for the admin and the fleet manager only.
