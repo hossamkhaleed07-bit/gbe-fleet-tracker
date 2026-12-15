@@ -9,6 +9,8 @@
 // recalculate shows the same numbers.  Only true inputs are typed numbers: the period's opening
 // balance, advances at start, the wallet statement's closing and PetroApp's balances; they are
 // blue and carry a comment saying where they come from.  Money: 3 decimals, like PetroApp.
+
+import { addEditHistorySheet } from "./petroWalletEditHistory";
 import {
   AGING, accountingView, addDays, advancesAging, branchClass, branchLabel, costTable, dailyStatement, rechargesView, servicesView, sumOf, walletLedger,
 } from "./petroWalletData";
@@ -636,6 +638,9 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     s.row += 1;
     s.note(`Blue = typed input with a comment saying where it comes from. Every other amount is a formula into the sheets after this one. Days shown up to ${lastDayShown}.`);
   }
+
+  // 11 Edit history (069): only when the model carries it
+  if (model.editHistory) addEditHistorySheet(wb, model.editHistory, meta);
   return wb;
 }
 

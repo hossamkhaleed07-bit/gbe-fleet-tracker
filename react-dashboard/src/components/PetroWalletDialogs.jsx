@@ -2,9 +2,10 @@ import { useState } from "react";
 import { useLang } from "../contexts/LanguageContext";
 import { useToast } from "../contexts/ToastContext";
 import {
-  addEntry, fmtMoney, importRecharges, loadRequestNumbers, parseAmount, parseRechargeRows, petroWalletErrorMessage, planImport,
+  addEntry, addOpeningCorrection, editRecharge, fmtDate, fmtMoney, importRecharges, loadRequestNumbers, parseAmount, parseRechargeRows, petroWalletErrorMessage, planImport,
   readWorkbookRows, riyadhToday, saveCheck, setThreshold,
 } from "../lib/petroWallet";
+import { checksAfter, rechargeChanges } from "../lib/petroWalletData";
 import { WalletModal } from "./WalletDialogs";
 
 function Foot({ onClose, saving, label, disabled }) {
@@ -22,12 +23,13 @@ export function PetroEntryDialog({ kind, summary, onClose, onDone }) {
   const { t } = useLang();
   const { showToast } = useToast();
   const today = riyadhToday();
-  const [f, setF] = useState({ amount: "", sign: "-", date: today, requestNumber: "", paymentReference: "", method: "", note: "", confirm: false });
+  const [f, setF] = useState({ amount: "", sign: "-", date: today, requestNumber: "", paymentReference: "", method: "", note: "", confirm: false, openingCorrection: false });
   const set = (k) => (e) => setF(s => ({ ...s, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value }));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const isOpening = kind === "opening_balance";
   const isAdj = kind === "adjustment";
+  const onOpeningDate = !!summary?.opening_date && f.date === summary.opening_date;
 
   async function submit(e) {
     e.preventDefault();
@@ -36,9 +38,12 @@ export function PetroEntryDialog({ kind, summary, onClose, onDone }) {
     if (n == null) { setError(t("petroWallet.errors.PETRO_WALLET_AMOUNT_REQUIRED")); return; }
     const amount = isAdj && f.sign === "-" ? -Math.abs(n) : n;
     setSaving(true);
-    const { error: err } = await addEntry({
-      type: kind, amount, date: f.date, requestNumber: f.requestNumber, paymentReference: f.paymentReference, method: f.method, note: f.note,
-    });
+    // an adjustment on the opening date can be marked as correcting the opening balance (069)
+    const { error: err } = isAdj && onOpeningDate && f.openingCorrection
+      ? await addOpeningCorrection(amount, f.note)
+      : await addEntry({
+        type: kind, amount, date: f.date, requestNumber: f.requestNumber, paymentReference: f.paymentReference, method: f.method, note: f.note,
+      });
     setSaving(false);
     if (err) { setError(petroWalletErrorMessage(t, err)); return; }
     showToast(t(`petroWallet.dialog.saved.${kind}`));
@@ -81,7 +86,10 @@ export function PetroEntryDialog({ kind, summary, onClose, onDone }) {
         {isOpening && (
           <label className="wlt-check"><input type="checkbox" checked={f.confirm} onChange={set("confirm")} /> {t("petroWallet.dialog.openingConfirm")}</label>
         )}
-        {!isOpening && <p className="wlt-help">{t("petroWallet.dialog.appendOnly")}</p>}
+        {isAdj && onOpeningDate && (
+          <label className="wlt-check"><input type="checkbox" checked={f.openingCorrection} onChange={set("openingCorrection")} /> {t("petroWallet.dialog.openingCorrection")}</label>
+        )}
+        {!isOpening && <p className="wlt-help">{t(kind === "recharge" ? "petroWallet.dialog.rechargeEditable" : "petroWallet.dialog.appendOnly")}</p>}
         {error && <div className="wlt-error" role="alert">{error}</div>}
         <Foot onClose={onClose} saving={saving} label={t("petroWallet.dialog.save")} disabled={isOpening && !f.confirm} />
       </form>
@@ -255,6 +263,112 @@ export function PetroThresholdDialog({ summary, onClose, onDone }) {
         {error && <div className="wlt-error" role="alert">{error}</div>}
         <Foot onClose={onClose} saving={saving} label={t("petroWallet.dialog.save")} />
       </form>
+    </WalletModal>
+  );
+}
+
+// Edit a recharge (069): the five editable fields and a required reason.  Every changed field
+// is logged in the edit history by the database.
+export function PetroRechargeEditDialog({ entry, summary, checks, onClose, onDone }) {
+  const { t, lang } = useLang();
+  const { showToast } = useToast();
+  const today = riyadhToday();
+  const [f, setF] = useState({
+    amount: String(Number(entry.amount).toFixed(2)), entry_date: entry.entry_date, request_number: entry.request_number || "",
+    payment_reference: entry.payment_reference || "", method: entry.method || "", reason: "",
+  });
+  const set = (k) => (e) => setF(s => ({ ...s, [k]: e.target.value }));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const amount = parseAmount(f.amount);
+  const changes = rechargeChanges(entry, { ...f, amount: amount ?? entry.amount });
+  const changed = Object.keys(changes);
+  const recheck = checksAfter(checks, entry.entry_date, f.entry_date);
+
+  async function submit(e) {
+    e.preventDefault();
+    setError("");
+    if (amount == null) { setError(t("petroWallet.errors.PETRO_WALLET_AMOUNT_REQUIRED")); return; }
+    if (!changed.length) { setError(t("petroWallet.edit.nothing")); return; }
+    if (!f.reason.trim()) { setError(t("petroWallet.errors.PETRO_WALLET_REASON_REQUIRED")); return; }
+    setSaving(true);
+    const { data, error: err } = await editRecharge(entry.id, changes, f.reason.trim());
+    setSaving(false);
+    if (err) { setError(petroWalletErrorMessage(t, err)); return; }
+    showToast(t("petroWallet.edit.saved", { n: data?.changed ?? changed.length }));
+    onDone();
+  }
+
+  return (
+    <WalletModal title={t("petroWallet.edit.title", { request: entry.request_number })} onClose={onClose}>
+      <form className="wlt-modal-body" onSubmit={submit}>
+        <p className="wlt-help">{t("petroWallet.edit.help")}</p>
+        <div className="wlt-row2">
+          <label className="wlt-field"><span>{t("petroWallet.dialog.amount")}</span>
+            <input inputMode="decimal" value={f.amount} onChange={set("amount")} required /></label>
+          <label className="wlt-field"><span>{t("petroWallet.dialog.date")}</span>
+            <input type="date" value={f.entry_date} max={today} min={summary?.opening_date} onChange={set("entry_date")} required /></label>
+        </div>
+        <div className="wlt-row2">
+          <label className="wlt-field"><span>{t("petroWallet.dialog.requestNumber")}</span>
+            <input value={f.request_number} onChange={set("request_number")} required dir="ltr" /></label>
+          <label className="wlt-field"><span>{t("petroWallet.dialog.paymentReference")}</span>
+            <input value={f.payment_reference} onChange={set("payment_reference")} dir="ltr" /></label>
+        </div>
+        <label className="wlt-field"><span>{t("petroWallet.dialog.method")}</span>
+          <input value={f.method} onChange={set("method")} list="pw-methods-edit" />
+          <datalist id="pw-methods-edit"><option value="Bank transfer" /><option value="Al Rajhi bank" /><option value="SADAD" /><option value="Card" /></datalist></label>
+        <label className="wlt-field"><span>{t("petroWallet.edit.reason")}</span>
+          <textarea value={f.reason} onChange={set("reason")} required placeholder={t("petroWallet.edit.reasonPlaceholder")} /></label>
+        {changed.length > 0 && (
+          <p className="wlt-help">{t("petroWallet.edit.changes", { fields: changed.map(k => t(`petroWallet.edit.fields.${k}`)).join("، ") })}</p>
+        )}
+        {recheck.count > 0 && (
+          <div className="wlt-warn" role="status">{t("petroWallet.edit.recheck", { n: recheck.count, date: fmtDate(recheck.first, lang) })}</div>
+        )}
+        {error && <div className="wlt-error" role="alert">{error}</div>}
+        <Foot onClose={onClose} saving={saving} label={t("petroWallet.dialog.save")} disabled={!changed.length || !f.reason.trim()} />
+      </form>
+    </WalletModal>
+  );
+}
+
+// The edit history of one entry: when, who, field, old -> new, reason.
+export function PetroEntryHistoryDialog({ entry, history, onClose }) {
+  const { t, lang } = useLang();
+  const what = entry.request_number || t(`petroWallet.kind.${entry.entry_type}`);
+  const value = (field, v) => {
+    if (v == null || v === "") return <span className="muted">{t("petroWallet.edit.empty")}</span>;
+    if (field === "amount") return fmtMoney(Number(v));
+    if (field === "entry_date") return fmtDate(v, lang);
+    return <span dir="ltr">{v}</span>;
+  };
+  const when = (ts) => new Date(ts).toLocaleString(lang === "ar" ? "ar-EG" : "en-GB", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" });
+  return (
+    <WalletModal title={t("petroWallet.edit.historyTitle", { what })} onClose={onClose} wide>
+      <div className="wlt-modal-body">
+        {!history.length ? <div className="wlt-empty">{t("petroWallet.edit.noHistory")}</div> : (
+          <div className="pw-table-wrap">
+            <table className="pw-table pw-history">
+              <thead><tr>
+                <th>{t("petroWallet.edit.when")}</th><th>{t("petroWallet.edit.who")}</th><th>{t("petroWallet.edit.field")}</th>
+                <th>{t("petroWallet.edit.change")}</th><th>{t("petroWallet.edit.why")}</th>
+              </tr></thead>
+              <tbody>
+                {history.slice().reverse().map(h => (
+                  <tr key={h.id}>
+                    <td className="pw-nowrap">{when(h.changed_at)}</td>
+                    <td className="muted" dir="ltr">{h.changed_by_email || "—"}</td>
+                    <td>{t(`petroWallet.edit.fields.${h.field}`)}</td>
+                    <td className="pw-nowrap">{value(h.field, h.old_value)} <span className="arrow">→</span> <b>{value(h.field, h.new_value)}</b></td>
+                    <td>{h.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </WalletModal>
   );
 }

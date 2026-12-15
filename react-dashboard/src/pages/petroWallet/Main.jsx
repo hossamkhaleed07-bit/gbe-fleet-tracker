@@ -8,7 +8,7 @@ import { balanceSeries, fmtDate, fmtMoney, fmtWhole, periodSummary } from "../..
 import { addDays, advancesView, settledInRange, sumOf, attentionItems, inRange, rechargesView, settlementsView, costView } from "../../lib/petroWalletData";
 import { useWallet, useWorkbookExport } from "./shared";
 
-const ICONS = { recon: Scale, overdue: AlarmClock, waiting: Hourglass, noCost: TriangleAlert, noCode: Hash, codeNotAdded: Hash, unclassified: CircleHelp };
+const ICONS = { recon: Scale, overdue: AlarmClock, waiting: Hourglass, noCost: TriangleAlert, noCode: Hash, codeNotAdded: Hash, settledLate: Hash, unclassified: CircleHelp };
 
 export default function PetroWalletMain() {
   const { t, lang } = useLang();
@@ -59,6 +59,7 @@ export default function PetroWalletMain() {
       case "noCost": return t("petroWallet.pg.att.noCost", { n: it.n });
       case "noCode": return t("petroWallet.pg.att.noCode", { n: it.n, amount: fmtWhole(it.amount) });
       case "codeNotAdded": return t("petroWallet.pg.att.codeNotAdded", { n: it.n, amount: fmtWhole(it.amount) });
+      case "settledLate": return t("petroWallet.pg.att.settledLate", { n: it.n, codes: it.codes });
       default: return t("petroWallet.pg.att.unclassified", { n: it.n, amount: fmtWhole(it.amount) });
     }
   };

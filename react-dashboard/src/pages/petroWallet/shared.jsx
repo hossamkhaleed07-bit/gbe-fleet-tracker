@@ -4,12 +4,36 @@
 import { useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import { downloadWalletWorkbook, walletExportModel } from "../../lib/petroWalletExport";
-import { ArrowLeft, ArrowRight, Download } from "lucide-react";
+import { editHistoryRows } from "../../lib/petroWalletEditHistory";
+import { ArrowLeft, ArrowRight, Download, Pencil } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtDate, fmtMoney } from "../../lib/petroWallet";
 import { sumOf } from "../../lib/petroWalletData";
 
 export const useWallet = () => useOutletContext();
+
+// "Edited" badge of an entry with an edit history (069); opens the history.
+export function EditedBadge({ entry }) {
+  const { t } = useLang();
+  const { history, openDialog } = useWallet();
+  const n = (history || []).filter(h => h.entry_id === entry.id).length;
+  if (!n) return null;
+  return (
+    <button type="button" className="pw-pill pw-pill-sm pw-edited" title={t("petroWallet.edit.editedTitle", { n })}
+      onClick={(e) => { e.stopPropagation(); openDialog("entryHistory", entry); }}>{t("petroWallet.edit.edited")}</button>
+  );
+}
+
+// Edit button of a recharge (admins only).
+export function EditRechargeButton({ entry }) {
+  const { t } = useLang();
+  const { isAdmin, openDialog } = useWallet();
+  if (!isAdmin || entry?.entry_type !== "recharge") return null;
+  return (
+    <button type="button" className="pw-icon-btn" title={t("petroWallet.edit.button")} aria-label={`${t("petroWallet.edit.button")} ${entry.request_number || ""}`}
+      onClick={(e) => { e.stopPropagation(); openDialog("editRecharge", entry); }}><Pencil size={14} /></button>
+  );
+}
 
 // The full workbook of the selected period (English, 12 sheets): { run, busy, ready }.
 const riyadhNow = () => `${new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 16).replace("T", " ")} (Riyadh)`;
@@ -21,6 +45,7 @@ export function useWorkbookExport() {
     setBusy(true);
     try {
       const model = walletExportModel({ all: w.all, statement: w.statement, entries: w.entries, checks: w.checks, summary: w.summary, range: w.range, services: w.services || [] });
+      model.editHistory = editHistoryRows(w.history, w.entries, w.range.from, w.range.to);   // the "Edit History" sheet (069)
       await downloadWalletWorkbook(model, { by: w.userEmail, at: riyadhNow(), isAdmin: w.isAdmin });
     } finally { setBusy(false); }
   }

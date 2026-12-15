@@ -179,3 +179,10 @@
   .urp-actions { width: 100%; }
   .urp-actions .urp-btn { flex: 1; justify-content: center; }
 }
+
+/* "Previous Day" / "Previous Period" column: ▲/▼ % on top, previous cost · invoices under it */
+.urp-table td.urp-cmp { white-space: nowrap; line-height: 1.15; }
+.urp-table td.urp-cmp > * { direction: ltr; unicode-bidi: isolate; } /* keep "▲ 62.5%" and "80.00 · 2 invoices" in order on RTL pages */
+.urp-table td.urp-cmp .chg { font-size: 0.8rem; }
+.urp-table td.urp-cmp small { display: block; margin-top: 0.15rem; font-size: 0.68rem; font-weight: 500; color: var(--urp-muted); }
+.chg.new { color: var(--urp-blue); }

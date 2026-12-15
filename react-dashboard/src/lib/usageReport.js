@@ -6,16 +6,22 @@ export const COLUMNS = [
   { key: "source", label: "Data Source" },
   { key: "branch", label: "Branch" },
   { key: "use", label: "Use type" },
+  { key: "project", label: "Project" },
   { key: "fuel", label: "Type of Fuel" },
   { key: "count", label: "Count of Invoice", num: true },
   { key: "amount", label: "Total Amount", num: true, money: true },
   { key: "vat", label: "VAT 15%", num: true, money: true },
   { key: "cost", label: "Total Cost", num: true, money: true },
+  // Total Cost against the same row on the previous invoice day / the previous period
+  { key: "change", label: "Previous Day", num: true, change: true },
 ];
+// One day compares with the previous day that has invoices; a longer period with the one before it.
+export const compareLabel = (from, to) => (from && to && from !== to ? "Previous Period" : "Previous Day");
 // Data Source is always shown (it anchors the grouping); the rest can be hidden.
 export const HIDEABLE = COLUMNS.filter(c => c.key !== "source");
-export const visibleColumns = (byBranch, hidden) =>
-  COLUMNS.filter(c => (c.key !== "branch" || byBranch) && (c.key === "source" || !hidden.has(c.key)));
+export const visibleColumns = (byBranch, hidden, changeLabel = "Previous Day") =>
+  COLUMNS.filter(c => (c.key !== "branch" || byBranch) && (c.key === "source" || !hidden.has(c.key)))
+    .map(c => (c.change ? { ...c, label: changeLabel } : c));
 
 // Colours shared by the screen, the Excel export and the printout.
 export const SOURCE_STYLES = {
@@ -119,26 +125,63 @@ export function incompleteCount(rows, selectedBranches) {
   return n;
 }
 
+// The project a row belongs to, only for these use types (every other use type: none, "—"):
+//   GBE Vehicle: the invoice's branch (ADM, LMS, ...); LH use: always ADM.
+export function projectFor(use, branch) {
+  const u = String(use ?? "").trim().toLowerCase();
+  if (u === "gbe vehicle") return blank(branch);
+  if (u === "lh use") return "ADM";
+  return NO_VALUE;
+}
+
 export const MISSING_TIPS = { use: "Use type is missing", fuel: "Type of fuel is missing", branch: "Branch is missing" };
+
+// ---- comparison with the previous day / period ----
+// kind: "up" | "down" | "flat" (0.0%) | "new" (nothing before) | "gone" (nothing now) | "none" (nothing either time)
+// The percentage is the same formula as the summary cards (pctChange), so the grand total equals the card.
+export function changeOf(cur, prev) {
+  const c = round2(cur), p = round2(prev);
+  if (!p) return { kind: c ? "new" : "none", pct: null };
+  const pct = ((c - p) / p) * 100;
+  if (!c) return { kind: "gone", pct };
+  return { kind: Math.abs(pct) < 0.05 ? "flat" : pct > 0 ? "up" : "down", pct };
+}
+export function changeText(ch) {
+  if (!ch || ch.kind === "none") return NO_VALUE;
+  if (ch.kind === "new") return "New";
+  if (ch.kind === "gone") return "▼ 100% · none today";
+  if (ch.kind === "flat") return "0.0%";
+  return (ch.kind === "up" ? "▲ " : "▼ ") + Math.abs(ch.pct).toFixed(1) + "%";
+}
+// the small line under it: previous cost and its invoice count
+export const prevText = (l) => `${fmt(l.prevCost)} · ${l.prevCount.toLocaleString("en-US")} invoice${l.prevCount === 1 ? "" : "s"}`;
+// for sorting the column: "New" above every rise, nothing-either-time last
+const changeRank = (ch) => (!ch || ch.kind === "none" ? -Infinity : ch.kind === "new" ? Infinity : ch.pct);
 
 // ---- aggregation ----
 // Lines drawn identically by the screen table, the Excel export and the printout:
-//   { type: "row", n, source, branch?, use, fuel, count, amount, vat, cost, missing: ["use"|"fuel"|"branch"...] }
+//   { type: "row", n, source, branch?, use, project, fuel, count, amount, vat, cost, missing: ["use"|"fuel"|"branch"...] }
 //   { type: "branchTotal", source, branch, count, amount, vat, cost }   (branch breakdown only)
 //   { type: "sourceTotal", source, count, amount, vat, cost }
 //   { type: "grand", count, amount, vat, cost }
+// With `prevRows` (the previous day / period) every line also gets prevCount, prevCost and
+// change (changeOf); a row that only existed before is added with zeros ("none today").
 // `sort` ({ key, dir }) orders the groups of that level (sources, branches) or the
 // rows inside each innermost group; `search` keeps only rows containing the text.
-export function buildReport(rows, { byBranch, selectedBranches, search = "", sort = null }) {
+export function buildReport(rows, { byBranch, selectedBranches, search = "", sort = null, prevRows = null }) {
   const groups = new Map();
-  for (const r of rows) {
+  const compare = Array.isArray(prevRows);
+  const tagged = [...rows.map(r => [r, false]), ...(compare ? prevRows.map(r => [r, true]) : [])];
+  for (const [r, isPrev] of tagged) {
     if (!inBranches(r, selectedBranches)) continue;
     const branch = blank(r.branch);
     const source = blank(r.data_source), use = blank(r.use_type), fuel = blank(r.fuel_type);
-    const key = (byBranch ? [source, branch, use, fuel] : [source, use, fuel]).join("|");
+    const project = projectFor(r.use_type, r.branch);
+    const key = (byBranch ? [source, branch, use, project, fuel] : [source, use, project, fuel]).join("|");
     let g = groups.get(key);
-    if (!g) groups.set(key, g = { type: "row", source, branch: byBranch ? branch : undefined, use, fuel, count: 0, amount: 0, vat: 0, cost: 0, missing: [] });
+    if (!g) groups.set(key, g = { type: "row", source, branch: byBranch ? branch : undefined, use, project, fuel, count: 0, amount: 0, vat: 0, cost: 0, prevCount: 0, prevCost: 0, missing: [] });
     const cost = Number(r.cost) || 0;
+    if (isPrev) { g.prevCount += 1; g.prevCost += cost; continue; }
     const calc = computeAmountVat(cost);
     g.count += 1;
     g.cost += cost;
@@ -149,23 +192,25 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
   const q = search.trim().toLowerCase();
   let list = [...groups.values()];
   for (const g of list) {
+    g.change = compare ? changeOf(g.cost, g.prevCost) : null;
     if (g.use === NO_VALUE) g.missing.push("use");
     if (g.fuel === NO_VALUE) g.missing.push("fuel");
     if (byBranch && g.branch === NO_VALUE) g.missing.push("branch");
   }
-  if (q) list = list.filter(g => [g.source, g.branch, g.use, g.fuel].some(v => v && v.toLowerCase().includes(q)));
+  if (q) list = list.filter(g => [g.source, g.branch, g.use, g.project, g.fuel].some(v => v && v.toLowerCase().includes(q)));
 
   const dir = sort?.dir === "desc" ? -1 : 1;
+  const val = (o, key) => (key === "change" ? changeRank(o.change) : o[key]);
   const cmpBy = (key) => (a, b) => {
-    const x = a[key], y = b[key];
-    const r = typeof x === "number" && typeof y === "number" ? x - y : cmp(String(x), String(y));
+    const x = val(a, key), y = val(b, key);
+    const r = typeof x === "number" && typeof y === "number" ? (x > y) - (x < y) : cmp(String(x), String(y));
     return r * dir;
   };
   const natural = (key) => (a, b) => cmp(String(a[key]), String(b[key]));
   const order = (key) => (sort?.key === key ? cmpBy(key) : natural(key));
   const rowCmp = (a, b) => {
     if (sort && !["source", "branch"].includes(sort.key)) return cmpBy(sort.key)(a, b);
-    return natural("use")(a, b) || natural("fuel")(a, b);
+    return natural("use")(a, b) || natural("fuel")(a, b) || natural("project")(a, b);
   };
 
   const bySource = new Map();
@@ -173,8 +218,10 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
     if (!bySource.has(g.source)) bySource.set(g.source, []);
     bySource.get(g.source).push(g);
   }
-  const zero = () => ({ count: 0, amount: 0, vat: 0, cost: 0 });
-  const add = (t, g) => { t.count += g.count; t.amount += g.amount; t.vat += g.vat; t.cost += g.cost; };
+  const zero = () => ({ count: 0, amount: 0, vat: 0, cost: 0, prevCount: 0, prevCost: 0 });
+  const add = (t, g) => {
+    t.count += g.count; t.amount += g.amount; t.vat += g.vat; t.cost += g.cost; t.prevCount += g.prevCount; t.prevCost += g.prevCost;
+  };
   const grand = { type: "grand", ...zero() };
   const lines = [];
   let n = 0;
@@ -202,6 +249,10 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
     add(grand, srcTotal);
   }
   lines.push(grand);
+  for (const l of lines) {
+    if (l.type !== "row") l.change = compare ? changeOf(l.cost, l.prevCost) : null;
+    if (!compare) { l.prevCount = null; l.prevCost = null; }
+  }
   return lines;
 }
 

@@ -9,6 +9,7 @@ import { sb } from "../lib/supabase";
 import {
   HIDEABLE, NO_VALUE, MISSING_TIPS, sourceClass, fmt, localISO, monthStart, monthEnd, addDays, prevMonthRange, previousPeriod,
   periodLabel, branchesLabel, buildReport, summarizeRows, pctChange, incompleteCount, visibleColumns, totalLabel,
+  compareLabel, changeText, prevText,
 } from "../lib/usageReport";
 import { exportUsageReportXlsx, printUsageReport } from "../lib/usageReportExport";
 import "../usage-report.css";
@@ -54,6 +55,29 @@ async function fetchRange(from, to) {
     if (!data || data.length < PAGE_SIZE) break;
   }
   return { rows };
+}
+
+// What the period is compared with: one day → the previous day that has invoices (days with
+// none are skipped); a longer period → the one right before it (previousPeriod).
+async function compareRange(from, to) {
+  if (from !== to) return previousPeriod(from, to);
+  const { data, error } = await sb.from("fuel_invoice_records").select("entry_date")
+    .lt("entry_date", from).not("entry_date", "is", null)
+    .order("entry_date", { ascending: false }).limit(1);
+  if (error) return { error };
+  const day = data?.[0]?.entry_date || addDays(from, -1);
+  return { from: day, to: day };
+}
+
+// The "Previous Day" cell: ▲/▼ % (red up, green down, grey 0.0%), then the previous cost and invoices.
+const CHG_CLASS = { up: "up", down: "down", gone: "down", flat: "flat", none: "none", new: "new" };
+function changeCell(l, key) {
+  return (
+    <td key={key} className="num urp-cmp">
+      <span className={"chg " + CHG_CLASS[l.change?.kind || "none"]}>{changeText(l.change)}</span>
+      <small>{prevText(l)}</small>
+    </td>
+  );
 }
 
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -133,6 +157,7 @@ export default function FuelUsageReport() {
   const [latest, setLatest] = useState("");             // last day that has invoices
   const [rows, setRows] = useState([]);
   const [prevRows, setPrevRows] = useState([]);
+  const [prevRange, setPrevRange] = useState(null);     // { from, to } the period is compared with
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedBranches, setSelectedBranches] = useState(null); // null = all branches
@@ -161,14 +186,15 @@ export default function FuelUsageReport() {
     if (!allowed || !from || !to || from > to) return;
     let cancelled = false;
     setLoading(true);
-    const prev = previousPeriod(from, to);
-    Promise.all([fetchRange(from, to), fetchRange(prev.from, prev.to)]).then(([cur, old]) => {
-      if (cancelled) return;
-      const err = cur.error || old.error;
-      if (err) { setError(err.message); setRows([]); setPrevRows([]); }
-      else { setError(""); setRows(cur.rows); setPrevRows(old.rows); }
-      setLoading(false);
-    });
+    compareRange(from, to).then(prev => prev.error ? { error: prev.error } : Promise.all([fetchRange(from, to), fetchRange(prev.from, prev.to)])
+      .then(([cur, old]) => ({ prev, cur, old })))
+      .then(({ error: rangeErr, prev, cur, old }) => {
+        if (cancelled) return;
+        const err = rangeErr || cur.error || old.error;
+        if (err) { setError(err.message); setRows([]); setPrevRows([]); setPrevRange(null); }
+        else { setError(""); setRows(cur.rows); setPrevRows(old.rows); setPrevRange(prev); }
+        setLoading(false);
+      });
     return () => { cancelled = true; };
   }, [allowed, from, to]);
 
@@ -191,10 +217,11 @@ export default function FuelUsageReport() {
   const old = useMemo(() => summarizeRows(prevRows, selectedBranches), [prevRows, selectedBranches]);
   const missingInvoices = useMemo(() => incompleteCount(rows, selectedBranches), [rows, selectedBranches]);
   const lines = useMemo(
-    () => buildReport(rows, { byBranch, selectedBranches, search, sort }),
-    [rows, byBranch, selectedBranches, search, sort]);
+    () => buildReport(rows, { byBranch, selectedBranches, search, sort, prevRows }),
+    [rows, prevRows, byBranch, selectedBranches, search, sort]);
   const grand = lines[lines.length - 1];
-  const cols = visibleColumns(byBranch, hidden);
+  const changeLabel = compareLabel(from, to);
+  const cols = visibleColumns(byBranch, hidden, changeLabel);
   const textCols = cols.filter(c => !c.num);
   const numCols = cols.filter(c => c.num);
 
@@ -220,7 +247,8 @@ export default function FuelUsageReport() {
   const toggleColumn = (key) => setHidden(h => { const n = new Set(h); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   const cycleSort = (key) => setSort(s => !s || s.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : null);
 
-  const reportArgs = { lines, byBranch, hidden, from, to, selectedBranches };
+  const comparedWith = prevRange ? periodLabel(prevRange.from, prevRange.to) : "";
+  const reportArgs = { lines, byBranch, hidden, from, to, selectedBranches, comparedWith };
   const doExport = async () => {
     setExporting(true);
     try {
@@ -297,7 +325,7 @@ export default function FuelUsageReport() {
           <span className="urp-card-ic"><BarChart3 size={20} /></span>
           <div className="urp-card-title">
             <h2>Usage Details</h2>
-            <small>{period} · Branches: {branchesLabel(selectedBranches)}</small>
+            <small>{period} · Branches: {branchesLabel(selectedBranches)}{comparedWith && !loading ? ` · ${changeLabel}: ${comparedWith}` : ""}</small>
           </div>
           <label className="urp-search">
             <Search size={15} />
@@ -328,7 +356,7 @@ export default function FuelUsageReport() {
                 {cols.map(c => {
                   const active = sort?.key === c.key;
                   return (
-                    <th key={c.key} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+                    <th key={c.key} title={c.change && comparedWith ? `Total Cost compared with ${comparedWith}` : undefined} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
                       <button type="button" className="urp-th-btn" onClick={() => cycleSort(c.key)}>
                         {c.label}
                         {active ? (sort.dir === "asc" ? <ArrowUp size={13} /> : <ArrowDown size={13} />) : <ArrowUpDown size={13} className="dim" />}
@@ -352,6 +380,7 @@ export default function FuelUsageReport() {
                   <tr key={i} className={"urp-row" + (l.missing.length ? " has-missing" : "")}>
                     <td className="idx">{l.n}</td>
                     {cols.map(c => {
+                      if (c.change) return changeCell(l, c.key);
                       if (c.num) return <td key={c.key} className="num">{c.money ? fmt(l[c.key]) : l[c.key]}</td>;
                       if (c.key === "source") {
                         return <td key={c.key}><span className={"urp-badge " + sourceClass(l.source)}>{l.source}</span></td>;
@@ -365,7 +394,7 @@ export default function FuelUsageReport() {
                 ) : (
                   <tr key={i} className={"urp-sub " + l.type + " " + sourceClass(l.source)}>
                     <td colSpan={1 + textCols.length}>{totalLabel(l)}</td>
-                    {numCols.map(c => <td key={c.key} className="num">{c.money ? fmt(l[c.key]) : l[c.key]}</td>)}
+                    {numCols.map(c => c.change ? changeCell(l, c.key) : <td key={c.key} className="num">{c.money ? fmt(l[c.key]) : l[c.key]}</td>)}
                   </tr>
                 ))}
                 {!hasRows && (
@@ -377,7 +406,7 @@ export default function FuelUsageReport() {
               <tfoot>
                 <tr>
                   <td colSpan={1 + textCols.length}>Grand Total</td>
-                  {numCols.map(c => <td key={c.key} className="num">{c.money ? fmt(grand[c.key]) : grand[c.key]}</td>)}
+                  {numCols.map(c => c.change ? changeCell(grand, c.key) : <td key={c.key} className="num">{c.money ? fmt(grand[c.key]) : grand[c.key]}</td>)}
                 </tr>
               </tfoot>
             )}
