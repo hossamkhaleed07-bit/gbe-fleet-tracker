@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { sb } from "../lib/supabase";
 import { cacheGet, cacheSet } from "../lib/fuelInvoiceCache";
+import { DA_DIRECTORY_CHANGED } from "../lib/daDirectory";
 
 const PAGE_SIZE = 1000;
 
@@ -11,6 +12,13 @@ const PAGE_SIZE = 1000;
 export function useFuelInvoiceDaDirectory() {
   const [byNid, setByNid] = useState({});
   const [loading, setLoading] = useState(true);
+  // reload when a name is added or changed on the DA Directory page (072)
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const bump = () => setVersion(v => v + 1);
+    window.addEventListener(DA_DIRECTORY_CHANGED, bump);
+    return () => window.removeEventListener(DA_DIRECTORY_CHANGED, bump);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,7 +55,7 @@ export function useFuelInvoiceDaDirectory() {
       setLoading(false);
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [version]);
 
   function lookup(nid) {
     if (!nid) return "";
