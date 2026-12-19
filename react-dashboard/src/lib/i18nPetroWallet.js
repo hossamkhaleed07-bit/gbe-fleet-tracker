@@ -3,6 +3,7 @@
 import { PETRO_WALLET_OV_I18N } from "./i18nPetroWalletOverview";
 import { PETRO_WALLET_PG_I18N } from "./i18nPetroWalletPages";
 import { PETRO_WALLET_SVC_I18N } from "./i18nPetroWalletServices";
+import { PETRO_WALLET_CONS_I18N } from "./i18nPetroWalletConsumption";
 
 export const PETRO_WALLET_I18N = {
   ar: {
@@ -487,3 +488,6 @@ for (const lang of ["ar", "en"]) {
   Object.assign(PETRO_WALLET_I18N[lang].errors, PETRO_WALLET_SVC_I18N[lang].errors);
   Object.assign(PETRO_WALLET_I18N[lang].kind, PETRO_WALLET_SVC_I18N[lang].kind);
 }
+// consumption page and the forecast basis
+PETRO_WALLET_I18N.ar.cons = PETRO_WALLET_CONS_I18N.ar;
+PETRO_WALLET_I18N.en.cons = PETRO_WALLET_CONS_I18N.en;

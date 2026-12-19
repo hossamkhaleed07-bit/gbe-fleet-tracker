@@ -47,6 +47,17 @@ export async function loadSettlementDates() {
 
 // The settlement sheet (071): every PetroApp invoice with the columns of the workbook.
 const SHEET_COLUMNS = "id,data_source,entry_date,invoice_number,internal_number,fuel_type,cost,amount,vat,status,use_type,branch,card_type,nid,da_name,user_name,deduction_code";
+// Card / branch -> project.  074's dated periods when 074 is live; until then 066's one
+// project per branch.  -> { periods } | { current } | { error }
+const NOT_FOUND = new Set(["PGRST205", "42P01"]);
+export async function loadProjectMapping() {
+  const p = await sb.from("petroapp_branch_project_periods").select("branch_key,branch,project,valid_from,valid_to");
+  if (!p.error) return { periods: p.data || [] };
+  if (!NOT_FOUND.has(p.error.code)) return { error: p.error };
+  const c = await sb.from("petroapp_branch_projects").select("branch_key,branch,project");
+  return c.error ? { error: c.error } : { current: c.data || [] };
+}
+
 export const loadSettlementSheetInvoices = () => fetchAll((opts) => sb.from("fuel_invoice_records").select(SHEET_COLUMNS, opts)
   .eq("data_source", PROVIDER).order("id"));
 

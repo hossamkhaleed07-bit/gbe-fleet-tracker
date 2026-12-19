@@ -7,18 +7,26 @@ import { useLang } from "../../contexts/LanguageContext";
 import { balanceSeries, fmtDate, fmtMoney, fmtWhole, periodSummary } from "../../lib/petroWallet";
 import { addDays, advancesView, settledInRange, sumOf, attentionItems, inRange, rechargesView, settlementsView, costView } from "../../lib/petroWalletData";
 import { useWallet, useWorkbookExport } from "./shared";
+import { DEFAULT_BASIS, consumptionWindow, forecastBasis, savedBasis, savedWindow } from "../../lib/petroConsumption";
 
 const ICONS = { recon: Scale, overdue: AlarmClock, waiting: Hourglass, noCost: TriangleAlert, noCode: Hash, codeNotAdded: Hash, settledLate: Hash, unclassified: CircleHelp };
 
 export default function PetroWalletMain() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
-  const { summary: s, statement, entries, all, checks, range, link } = useWallet();
+  const { summary: s, statement, entries, all, checks, range, link, services } = useWallet();
   const day = (v) => fmtDate(v, lang);
   const Arrow = lang === "ar" ? ArrowLeft : ArrowRight;
 
-  // today's balance: never follows the filter
-  const daysLeft = s.days_left == null ? null : Number(s.days_left);
+  // today's balance: never follows the filter.  The forecast uses the basis chosen on the
+  // Consumption page (default: the database's 14 days, the same numbers as before); until the
+  // invoices arrive it shows the database's 14-day figures.
+  const basisKey = all ? savedBasis() : DEFAULT_BASIS;
+  const fc = all && basisKey !== DEFAULT_BASIS
+    ? forecastBasis(basisKey, { all, services: services || [], balance: s.balance, loadedTo: s.invoices_loaded_to, today: s.today, openingDate: s.opening_date,
+      window: consumptionWindow(savedWindow().key, { today: s.today, loadedTo: s.invoices_loaded_to, openingDate: s.opening_date, from: savedWindow().from, to: savedWindow().to }) })
+    : { key: DEFAULT_BASIS, avg: s.avg_daily_spend == null ? null : Number(s.avg_daily_spend), daysLeft: s.days_left == null ? null : Number(s.days_left), to: s.invoices_loaded_to };
+  const daysLeft = fc.daysLeft;
   const threshold = Number(s.low_days_threshold);
   const balanceTone = Number(s.balance) <= 0 || s.is_low ? "bad" : daysLeft != null && daysLeft < threshold * 2 ? "warn" : "ok";
 
@@ -67,7 +75,9 @@ export default function PetroWalletMain() {
   return (
     <>
       <section className="pw-top">
-        <div className={`pw-now tone-${balanceTone}`}>
+        <div className={`pw-now pw-now-link tone-${balanceTone}`} role="link" tabIndex={0} title={t("petroWallet.cons.cardHint")}
+          onClick={() => navigate(link("consumption"))}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); navigate(link("consumption")); } }}>
           <div className="pw-kpi-head">
             <span className="pw-kpi-label">{t("petroWallet.ov.now.title")}</span>
             <span className="pw-now-badge">{t("petroWallet.ov.now.badge", { date: day(s.today) })}</span>
@@ -81,7 +91,11 @@ export default function PetroWalletMain() {
               <span className="muted">{t("petroWallet.ov.kpi.runOut", { date: day(addDays(s.invoices_loaded_to || s.today, Math.floor(daysLeft))) })}</span>
             </>}
           </div>
+          {fc.avg > 0 && (
+            <span className="pw-now-basis">{t("petroWallet.cons.basisLine", { rate: fmtWhole(fc.avg), basis: t(`petroWallet.cons.forecast.${fc.key}`), date: day(fc.to) })}</span>
+          )}
           <p className="pw-now-hint"><Wallet size={13} /> {t("petroWallet.ov.now.hint", { date: day(s.invoices_loaded_to) })}</p>
+          <span className="pw-now-more">{t("petroWallet.cons.details")} <Arrow size={14} /></span>
         </div>
 
         <div className="pw-sum">
