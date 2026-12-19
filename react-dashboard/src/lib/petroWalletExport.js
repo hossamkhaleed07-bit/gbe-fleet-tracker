@@ -97,10 +97,10 @@ export function walletExportModel({ all, statement, entries, checks, summary, ra
 const toDate = (s) => (s ? new Date(`${String(s).slice(0, 10)}T00:00:00Z`) : null);
 const colLetter = (n) => { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
 const quote = (name) => (/^[A-Za-z]+$/.test(name) ? name : `'${name.replace(/'/g, "''")}'`);
-const f = (formula, result) => ({ formula, result });
+export const f = (formula, result) => ({ formula, result });
 
 // One sheet: title block, header row, typed columns.  cols: { header, key, width, type: money|date|text|int|pct }.
-function newSheet(wb, name, title, meta, cols) {
+export function newSheet(wb, name, title, meta, cols) {
   const ws = wb.addWorksheet(name, { views: [{ state: "frozen", ySplit: HEAD_ROW, rightToLeft: false }] });
   ws.getCell("A1").value = COMPANY; ws.getCell("A1").font = { bold: true, size: 14, color: { argb: GREEN } };
   ws.getCell("A2").value = title; ws.getCell("A2").font = { bold: true, size: 12 };
@@ -164,7 +164,7 @@ function newSheet(wb, name, title, meta, cols) {
   return sheet;
 }
 // IF(ROUND(a-b,3)=0,"OK ✓","Off by …")
-const checkFormula = (a, b) => `IF(ROUND(${a}-${b},3)=0,"${OK}","Off by "&TEXT(${a}-${b},"#,##0.000"))`;
+export const checkFormula = (a, b) => `IF(ROUND(${a}-${b},3)=0,"${OK}","Off by "&TEXT(${a}-${b},"#,##0.000"))`;
 
 export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin = false } = {}) {
   const wb = new ExcelJS.Workbook();
