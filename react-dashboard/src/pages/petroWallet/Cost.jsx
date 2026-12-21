@@ -6,7 +6,8 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtMoney, periodSummary } from "../../lib/petroWallet";
 import { cardPeople, costView, inRange, sumOf } from "../../lib/petroWalletData";
-import { DetailHead, Empty, InvoiceTable, Person, exportInvoices, rowLink, useWallet, WaitForInvoices } from "./shared";
+import { projectText } from "../../lib/invoiceProject";
+import { DetailHead, Empty, InvoiceTable, Person, ProjectCell, exportInvoices, rowLink, useWallet, WaitForInvoices } from "./shared";
 
 export default function PetroWalletCost() {
   const { t } = useLang();
@@ -26,12 +27,14 @@ export default function PetroWalletCost() {
       { key: "sup", header: "SUP Use", money: true }, { key: "da", header: "DA Use", money: true }, { key: "otherUse", header: t("petroWallet.pg.cost.otherUse"), money: true },
       { key: "open", header: t("petroWallet.pg.cost.open"), money: true }, { key: "settled", header: t("petroWallet.pg.cost.settled"), money: true },
       { key: "unclassified", header: t("petroWallet.pg.kind.unclassified"), money: true },
+      { key: "project", header: t("petroWallet.pg.cost.projectCol"), width: 22 },
     ];
+    const pt = (l) => projectText(l || [], t("petroWallet.pg.cost.notPlaced"));
     const g = { project: t("petroWallet.pg.cost.project"), card: t("petroWallet.pg.cost.card"), other: t("petroWallet.pg.cost.other") };
     const rows = [
-      ...v.projects.map(r => ({ group: g.project, ...r })),
-      ...v.cards.map(r => ({ group: g.card, branch: r.card, ...r })),
-      ...v.other.branches.map(r => ({ group: g.other, ...r, branch: r.branch || t("petroWallet.pg.cost.emptyBranch") })),
+      ...v.projects.map(r => ({ group: g.project, ...r, project: pt(r.projects) })),
+      ...v.cards.map(r => ({ group: g.card, branch: r.card, ...r, project: pt(r.projects) })),
+      ...v.other.branches.map(r => ({ group: g.other, ...r, branch: r.branch || t("petroWallet.pg.cost.emptyBranch"), project: pt(r.projects) })),
       { group: t("petroWallet.pg.cost.grand"), branch: "", ...v.grand },
     ];
     downloadXlsx(`${t("petroWallet.pg.cost.fileName")}-${range.from}_${range.to}.xlsx`, "Cost", cols, rows);
@@ -55,7 +58,8 @@ export default function PetroWalletCost() {
           <div className="pw-table-wrap">
             <table className="pw-table">
               <thead><tr>
-                <th>{t("petroWallet.pg.cost.project")}</th>
+                <th>{t("petroWallet.pg.inv.branch")}</th>
+                <th>{t("petroWallet.pg.cost.projectCol")}</th>
                 <th className="num-cell">{t("petroWallet.pg.cost.total")}</th>
                 <th className="num-cell">{t("petroWallet.pg.cost.company")}</th>
                 <th className="num-cell">{t("petroWallet.pg.cost.advances")}</th>
@@ -65,6 +69,7 @@ export default function PetroWalletCost() {
                 {v.projects.map(p => (
                   <tr key={p.branch} {...rowLink(() => navigate(link(`cost/project/${encodeURIComponent(p.branch)}`)))}>
                     <td><b dir="ltr">{p.branch}</b><span className="pw-age">{t("petroWallet.pg.inv.count", { n: p.count })}</span></td>
+                    <td><ProjectCell list={p.projects} /></td>
                     <td className="num-cell"><b>{fmtMoney(p.total)}</b></td>
                     <td className="num-cell">{fmtMoney(p.company)}</td>
                     <td className="num-cell">{fmtMoney(p.advances)}</td>
@@ -74,6 +79,7 @@ export default function PetroWalletCost() {
               </tbody>
               <tfoot><tr>
                 <td>{t("petroWallet.pg.cost.projectsTotal")}</td>
+                <td />
                 <td className="num-cell">{fmtMoney(v.projectTotals.total)}</td>
                 <td className="num-cell">{fmtMoney(v.projectTotals.company)}</td>
                 <td className="num-cell">{fmtMoney(v.projectTotals.advances)}</td>
@@ -96,6 +102,7 @@ export default function PetroWalletCost() {
             <table className="pw-table">
               <thead><tr>
                 <th>{t("petroWallet.pg.cost.card")}</th>
+                <th>{t("petroWallet.pg.cost.projectCol")}</th>
                 <th className="num-cell">{t("petroWallet.pg.cost.total")}</th>
                 <th className="num-cell">SUP Use</th>
                 <th className="num-cell">DA Use</th>
@@ -107,6 +114,7 @@ export default function PetroWalletCost() {
                 {v.cards.map(c => (
                   <tr key={c.card} {...rowLink(() => navigate(link(`cost/card/${encodeURIComponent(c.card)}`)))}>
                     <td><span className="pw-code" dir="ltr">{c.card}</span><span className="pw-age">{t("petroWallet.pg.inv.count", { n: c.count })}</span></td>
+                    <td><ProjectCell list={c.projects} /></td>
                     <td className="num-cell"><b>{fmtMoney(c.total)}</b></td>
                     <td className="num-cell">{fmtMoney(c.sup)}</td>
                     <td className="num-cell">{fmtMoney(c.da)}</td>
@@ -118,6 +126,7 @@ export default function PetroWalletCost() {
               </tbody>
               <tfoot><tr>
                 <td>{t("petroWallet.pg.cost.cardsTotal")}</td>
+                <td />
                 <td className="num-cell">{fmtMoney(v.cardTotals.total)}</td>
                 <td className="num-cell">{fmtMoney(v.cardTotals.sup)}</td>
                 <td className="num-cell">{fmtMoney(v.cardTotals.da)}</td>
@@ -136,6 +145,7 @@ export default function PetroWalletCost() {
           <table className="pw-table">
             <thead><tr>
               <th>{t("petroWallet.pg.cost.group")}</th>
+              <th>{t("petroWallet.pg.cost.projectCol")}</th>
               <th className="num-cell">{t("petroWallet.pg.cost.total")}</th>
               <th className="num-cell">{t("petroWallet.pg.cost.company")}</th>
               <th className="num-cell">{t("petroWallet.pg.cost.advances")}</th>
@@ -143,6 +153,7 @@ export default function PetroWalletCost() {
             <tbody>
               <tr {...(v.other.count ? rowLink(() => navigate(link("cost/other"))) : {})}>
                 <td><b>{t("petroWallet.pg.cost.other")}</b><span className="pw-age">{v.other.count ? `${otherNames} · ${t("petroWallet.pg.inv.count", { n: v.other.count })}` : t("petroWallet.pg.cost.noRows")}</span></td>
+                <td><ProjectCell list={v.other.projects} /></td>
                 <td className="num-cell"><b>{fmtMoney(v.other.total)}</b></td>
                 <td className="num-cell">{fmtMoney(v.other.company)}</td>
                 <td className="num-cell">{fmtMoney(v.other.advances)}</td>
@@ -151,6 +162,7 @@ export default function PetroWalletCost() {
             <tfoot>
               <tr className="pw-grand">
                 <td>{t("petroWallet.pg.cost.grand")}<span className="pw-age">{t("petroWallet.pg.inv.count", { n: v.grand.count.toLocaleString("en-US") })}</span></td>
+                <td />
                 <td className="num-cell">{fmtMoney(v.grand.total)}</td>
                 <td className="num-cell">{fmtMoney(v.grand.company)}</td>
                 <td className="num-cell">{fmtMoney(v.grand.advances)}</td>

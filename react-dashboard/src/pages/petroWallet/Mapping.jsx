@@ -16,7 +16,7 @@ const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 export default function PetroWalletMapping() {
   const { t, lang } = useLang();
   const { showToast } = useToast();
-  const { isAdmin, services } = useWallet();
+  const { isAdmin, services, reloadMapping } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.map.${key}`, vars);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
@@ -59,7 +59,7 @@ export default function PetroWalletMapping() {
     }
     setSaving(false);
     if (done) showToast(k("saved", { n: done }));
-    await load();
+    await Promise.all([load(), done ? reloadMapping?.() : null]);   // every wallet page uses the new mapping
   }
 
   const cls = (b) => k(`cls.${branchClass(b)}`);

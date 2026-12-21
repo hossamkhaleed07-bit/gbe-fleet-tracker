@@ -14,8 +14,9 @@ import { PetroSettlementSheetDialog } from "../components/PetroSettlementSheetDi
 import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 import { PETRO_WALLET_CHANGED, fmtDate, isNotInstalled, loadChecks, loadPetroWallet, petroWalletErrorMessage } from "../lib/petroWallet";
-import { PRESETS, loadAddedHistory, loadEntries, loadEntryHistory, loadInvoices, loadServices, loadSettlementDates, prepareInvoices, presetRange, walletRange } from "../lib/petroWalletData";
+import { PRESETS, loadAddedHistory, loadEntries, loadEntryHistory, loadInvoices, loadProjectMapping, loadServices, loadSettlementDates, prepareInvoices, presetRange, walletRange } from "../lib/petroWalletData";
 import { BASE } from "./petroWallet/shared";
+import { resolverFor, withProjects } from "../lib/invoiceProject";
 import "../wallet.css";
 
 // The card codes seen on fuel invoices (GBE-CRD-xx), for the service invoice's card field.
@@ -42,6 +43,8 @@ export default function PetroAppWallet() {
     setLoading(true);
     // settlement dates set per deduction code (070): empty if they cannot be read yet
     const invoices = Promise.all([loadInvoices(), loadAddedHistory(), loadSettlementDates()]);
+    // card / branch -> project (066, or 074's dated periods): { error } leaves only the fixed rules
+    const mapping = loadProjectMapping();
     const [w, c, e, sv, h] = await Promise.all([loadPetroWallet(), loadChecks(), loadEntries(), loadServices(), loadEntryHistory()]);
     const err = w.error || c.error || e.error;
     if (err) { setLoading(false); setError(err); return; }
@@ -49,14 +52,21 @@ export default function PetroAppWallet() {
     // service invoices (068): an empty list if they cannot be read, so the wallet still shows
     // edit history (069): empty if it cannot be read yet
     setData(d => ({ summary: w.summary, statement: w.statement, checks: c.data || [], entries: e.data || [], services: sv.data || [], servicesError: sv.error || null,
-      history: h.data || [], all: d?.all ?? null }));
+      history: h.data || [], all: d?.all ?? null, mapping: d?.mapping ?? null }));
     window.dispatchEvent(new Event(PETRO_WALLET_CHANGED)); // the bell re-checks the low-balance alert
-    const [inv, hist, sd] = await invoices;
+    const [[inv, hist, sd], map] = await Promise.all([invoices, mapping]);
     setLoading(false);
     if (inv.error || hist.error) { setError(inv.error || hist.error); return; }
-    setData(d => ({ ...d, all: prepareInvoices(inv.data, hist.data, sd.data), settlementDates: sd.data || [] }));
+    setData(d => ({ ...d, all: prepareInvoices(inv.data, hist.data, sd.data), settlementDates: sd.data || [], mapping: map }));
   }, []);
   useEffect(() => { if (canRead) load(); }, [load, canRead]);
+  // after a mapping is saved: only the mapping is read again
+  const reloadMapping = useCallback(async () => { const map = await loadProjectMapping(); setData(d => (d ? { ...d, mapping: map } : d)); }, []);
+
+  // Every invoice gets its project once, from the ONE shared rule (invoiceProject.js), so
+  // Consumption, Cost, Accounting and every export agree.
+  const resolver = useMemo(() => resolverFor(data?.mapping), [data?.mapping]);
+  const all = useMemo(() => withProjects(data?.all ?? null, resolver), [data?.all, resolver]);
 
   useEffect(() => {
     if (!menu) return undefined;
@@ -197,7 +207,7 @@ export default function PetroAppWallet() {
     );
   }
 
-  const ctx = { ...data, range, preset, link, isAdmin, openDialog, reload: load, loading, userEmail: session?.user?.email || "" };
+  const ctx = { ...data, all, resolver, reloadMapping, range, preset, link, isAdmin, openDialog, reload: load, loading, userEmail: session?.user?.email || "" };
   return (
     <div className="wlt pw">
       {heroBar}
