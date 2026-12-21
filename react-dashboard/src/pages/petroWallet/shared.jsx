@@ -103,6 +103,21 @@ export function DetailHead({ title, sub, back, onExport, exportDisabled, noRange
   );
 }
 
+// The Project cell of a cost row: the projects its invoices go to under the shared rule
+// (invoiceProject.js), biggest first; "not mapped yet" (orange) for invoices it can't place.
+export function ProjectCell({ list }) {
+  const { t } = useLang();
+  const names = (list || []).filter(p => p.project).map(p => p.project);
+  const out = (list || []).some(p => !p.project);
+  if (!names.length && !out) return <span className="muted">—</span>;
+  return (
+    <span className="pw-nowrap">
+      {names.length > 0 && <bdi dir="ltr">{names.join(" · ")}</bdi>}
+      {out && <span className="pw-orange">{names.length ? " · " : ""}{t("petroWallet.pg.cost.notPlaced")}</span>}
+    </span>
+  );
+}
+
 export const Empty = ({ children }) => <div className="wlt-empty">{children}</div>;
 
 // Shown while the invoices are still loading (the wallet itself is already there).

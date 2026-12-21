@@ -1,4 +1,5 @@
 import { computeAmountVat } from "./fuelInvoice";
+import { invoiceProject } from "./invoiceProject";
 
 export const NO_VALUE = "—";
 
@@ -125,9 +126,15 @@ export function incompleteCount(rows, selectedBranches) {
   return n;
 }
 
-// The project a row belongs to, only for these use types (every other use type: none, "—"):
-//   GBE Vehicle: the invoice's branch (ADM, LMS, ...); LH use: always ADM.
-export function projectFor(use, branch) {
+// The project a row belongs to.
+//   PetroApp: the ONE rule every wallet page uses (invoiceProject.js): LH Use -> ADM, then the
+//     card / branch mapping (resolver, on the invoice date), then a branch that is itself a
+//     project; not placed -> "—".  So the same invoice has the same project here as on
+//     Consumption, Cost and Accounting (decided 21 Dec).
+//   Other providers (no mapping): only these use types, as before (#18) -- GBE Vehicle: the
+//     invoice's branch; LH use: always ADM; every other use type: "—".
+export function projectFor(use, branch, { source = null, date = null, resolver = null } = {}) {
+  if (String(source ?? "").trim() === "PetroApp") return invoiceProject({ branch, useType: use, date }, resolver).project || NO_VALUE;
   const u = String(use ?? "").trim().toLowerCase();
   if (u === "gbe vehicle") return blank(branch);
   if (u === "lh use") return "ADM";
@@ -168,7 +175,7 @@ const changeRank = (ch) => (!ch || ch.kind === "none" ? -Infinity : ch.kind === 
 // change (changeOf); a row that only existed before is added with zeros ("none today").
 // `sort` ({ key, dir }) orders the groups of that level (sources, branches) or the
 // rows inside each innermost group; `search` keeps only rows containing the text.
-export function buildReport(rows, { byBranch, selectedBranches, search = "", sort = null, prevRows = null }) {
+export function buildReport(rows, { byBranch, selectedBranches, search = "", sort = null, prevRows = null, resolver = null }) {
   const groups = new Map();
   const compare = Array.isArray(prevRows);
   const tagged = [...rows.map(r => [r, false]), ...(compare ? prevRows.map(r => [r, true]) : [])];
@@ -176,7 +183,7 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
     if (!inBranches(r, selectedBranches)) continue;
     const branch = blank(r.branch);
     const source = blank(r.data_source), use = blank(r.use_type), fuel = blank(r.fuel_type);
-    const project = projectFor(r.use_type, r.branch);
+    const project = projectFor(r.use_type, r.branch, { source: r.data_source, date: r.entry_date, resolver });
     const key = (byBranch ? [source, branch, use, project, fuel] : [source, use, project, fuel]).join("|");
     let g = groups.get(key);
     if (!g) groups.set(key, g = { type: "row", source, branch: byBranch ? branch : undefined, use, project, fuel, count: 0, amount: 0, vat: 0, cost: 0, prevCount: 0, prevCost: 0, missing: [] });

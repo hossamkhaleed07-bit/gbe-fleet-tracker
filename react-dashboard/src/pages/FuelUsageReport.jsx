@@ -6,6 +6,8 @@ import {
 import HeroPortal from "../components/HeroPortal";
 import { useAuth } from "../contexts/AuthContext";
 import { sb } from "../lib/supabase";
+import { resolverFor } from "../lib/invoiceProject";
+import { loadProjectMapping } from "../lib/petroWalletData";
 import {
   HIDEABLE, NO_VALUE, MISSING_TIPS, sourceClass, fmt, localISO, monthStart, monthEnd, addDays, prevMonthRange, previousPeriod,
   periodLabel, branchesLabel, buildReport, summarizeRows, pctChange, incompleteCount, visibleColumns, totalLabel,
@@ -46,7 +48,7 @@ async function fetchRange(from, to) {
   const rows = [];
   for (let start = 0; ; start += PAGE_SIZE) {
     const { data, error } = await sb.from("fuel_invoice_records")
-      .select("id,data_source,branch,use_type,fuel_type,cost,amount,vat")
+      .select("id,data_source,entry_date,branch,use_type,fuel_type,cost,amount,vat")
       .gte("entry_date", from).lte("entry_date", to)
       .order("id", { ascending: true })
       .range(start, start + PAGE_SIZE - 1);
@@ -156,6 +158,15 @@ export default function FuelUsageReport() {
   const [quick, setQuick] = useState("last");           // which quick button is active (null = custom dates)
   const [latest, setLatest] = useState("");             // last day that has invoices
   const [rows, setRows] = useState([]);
+  // PetroApp's card / branch -> project mapping, so the Project column uses the same rule as
+  // the wallet pages (invoiceProject.js).  Unreadable: only the fixed rules (LH Use, project branches).
+  const [mapping, setMapping] = useState(null);
+  useEffect(() => {
+    let live = true;
+    loadProjectMapping().then(m => { if (live) setMapping(m); });
+    return () => { live = false; };
+  }, []);
+  const resolver = useMemo(() => resolverFor(mapping), [mapping]);
   const [prevRows, setPrevRows] = useState([]);
   const [prevRange, setPrevRange] = useState(null);     // { from, to } the period is compared with
   const [loading, setLoading] = useState(true);
@@ -217,8 +228,8 @@ export default function FuelUsageReport() {
   const old = useMemo(() => summarizeRows(prevRows, selectedBranches), [prevRows, selectedBranches]);
   const missingInvoices = useMemo(() => incompleteCount(rows, selectedBranches), [rows, selectedBranches]);
   const lines = useMemo(
-    () => buildReport(rows, { byBranch, selectedBranches, search, sort, prevRows }),
-    [rows, prevRows, byBranch, selectedBranches, search, sort]);
+    () => buildReport(rows, { byBranch, selectedBranches, search, sort, prevRows, resolver }),
+    [rows, prevRows, byBranch, selectedBranches, search, sort, resolver]);
   const grand = lines[lines.length - 1];
   const changeLabel = compareLabel(from, to);
   const cols = visibleColumns(byBranch, hidden, changeLabel);

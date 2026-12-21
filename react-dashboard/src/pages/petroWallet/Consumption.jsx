@@ -8,9 +8,8 @@ import { useNavigate } from "react-router-dom";
 import { ChevronDown, CircleCheck, Download, Link2, TriangleAlert } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { fmtDate, fmtMoney, fmtWhole } from "../../lib/petroWallet";
-import { loadProjectMapping } from "../../lib/petroWalletData";
 import {
-  BASES, DEFAULT_BASIS, MAX_BUDGET_DAYS, WINDOWS, budgetDefaultDays, budgetModel, consumptionModel, consumptionWindow, projectResolver, rowDaily,
+  BASES, DEFAULT_BASIS, MAX_BUDGET_DAYS, WINDOWS, budgetDefaultDays, budgetModel, consumptionModel, consumptionWindow, rowDaily,
   saveBasis, saveWindow, savedBasis, savedWindow,
 } from "../../lib/petroConsumption";
 import { downloadConsumptionWorkbook } from "../../lib/petroConsumptionExport";
@@ -22,7 +21,7 @@ const pct = (x) => `${(x * 100).toFixed(1)}%`;
 export default function PetroWalletConsumption() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
-  const { all, services, summary: s, userEmail, link } = useWallet();
+  const { all, services, summary: s, userEmail, link, mapping, resolver } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.${key}`, vars);
   const day = (d) => fmtDate(d, lang);
 
@@ -32,19 +31,11 @@ export default function PetroWalletConsumption() {
   const [daysText, setDaysText] = useState(String(defaultDays));
   const [tab, setTab] = useState("project");
   const [whoPays, setWhoPays] = useState(false);
-  const [mapping, setMapping] = useState(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    loadProjectMapping().then(r => { if (live) setMapping(r); });
-    return () => { live = false; };
-  }, []);
 
   const ctx = { today: s.today, loadedTo: s.invoices_loaded_to, openingDate: s.opening_date };
   const w = useMemo(() => consumptionWindow(win.key, { ...ctx, from: win.from, to: win.to }),
     [win, ctx.today, ctx.loadedTo, ctx.openingDate]); // eslint-disable-line react-hooks/exhaustive-deps
-  const resolver = useMemo(() => projectResolver(mapping?.periods ? { periods: mapping.periods } : { current: mapping?.current || [] }), [mapping]);
   const model = useMemo(() => (all ? consumptionModel({ all, services: services || [], window: w, resolver }) : null), [all, services, w, resolver]);
   const budget = useMemo(() => (all ? budgetModel({ all, services: services || [], resolver, basis, days: daysText, balance: s.balance, ...ctx }) : null),
     [all, services, resolver, basis, daysText, s.balance, ctx.today, ctx.loadedTo, ctx.openingDate]); // eslint-disable-line react-hooks/exhaustive-deps

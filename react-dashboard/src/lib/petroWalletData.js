@@ -5,6 +5,7 @@
 //   - when each invoice became "Added" (fuel_invoice_status_history, 066).
 // Everything below the loaders is a pure function, tested in petroWalletData.test.js.
 import { sb } from "./supabase";
+import { branchClass, branchLabel, projectsOf } from "./invoiceProject";
 import { PROVIDER, periodSummary } from "./petroWallet";
 
 // ---------------------------------------------------------------------------
@@ -240,18 +241,8 @@ export function walletRange(range, openingDate) {
 // ---------------------------------------------------------------------------
 // Classifying an invoice
 // ---------------------------------------------------------------------------
-export const normBranch = (b) => String(b ?? "").trim().replace(/\s+/g, " ");
-const OTHER_BRANCHES = new Set(["", "supervisor", "management", "g b e-2"]);
-
-// card: GBE-CRD-<number>; other: Supervisor, Management, G B E-2, empty; project: anything else.
-export function branchClass(branch) {
-  const b = normBranch(branch);
-  if (/^GBE-CRD-\d+$/i.test(b)) return "card";
-  if (OTHER_BRANCHES.has(b.toLowerCase())) return "other";
-  return "project";
-}
-// Same spelling for the same value ("gbe-crd-4 " and "GBE-CRD-4" are one card).
-export const branchLabel = (branch) => (branchClass(branch) === "card" ? normBranch(branch).toUpperCase() : normBranch(branch));
+// Branch classes and labels live with the shared project rule (invoiceProject.js).
+export { branchClass, branchLabel, normBranch } from "./invoiceProject";
 
 // Who pays, from the Status (as in 066):
 //   Not Required -> company; Added -> settled; Being Processed -> outstanding;
@@ -372,16 +363,16 @@ const groupBy = (list, keyOf) => {
 // ---------------------------------------------------------------------------
 export function costView(list) {
   const projects = [...groupBy(list.filter(i => i.cls === "project"), i => i.branch)]
-    .map(([branch, l]) => ({ branch, ...sums(l) })).sort((a, b) => b.total - a.total || a.branch.localeCompare(b.branch));
+    .map(([branch, l]) => ({ branch, ...sums(l), projects: projectsOf(l) })).sort((a, b) => b.total - a.total || a.branch.localeCompare(b.branch));
   const cards = [...groupBy(list.filter(i => i.cls === "card"), i => i.branch)].map(([card, l]) => {
     const s = sums(l);
     const by = (u) => sumOf(l.filter(i => i.useType === u));
     const sup = by("SUP Use"); const da = by("DA Use");
     const otherUse = sumOf(l.filter(i => i.useType !== "SUP Use" && i.useType !== "DA Use"));
-    return { card, ...s, sup, da, otherUse };
+    return { card, ...s, sup, da, otherUse, projects: projectsOf(l) };
   }).sort((a, b) => cardNumber(a.card) - cardNumber(b.card));
   const otherList = list.filter(i => i.cls === "other");
-  const other = { ...sums(otherList), branches: [...groupBy(otherList, i => i.branch)].map(([branch, l]) => ({ branch, ...sums(l) })).sort((a, b) => b.total - a.total) };
+  const other = { ...sums(otherList), projects: projectsOf(otherList), branches: [...groupBy(otherList, i => i.branch)].map(([branch, l]) => ({ branch, ...sums(l), projects: projectsOf(l) })).sort((a, b) => b.total - a.total) };
   const projectTotals = sums(list.filter(i => i.cls === "project"));
   const cardTotals = { ...sums(list.filter(i => i.cls === "card")), sup: sumOf(cards, (c) => c.sup), da: sumOf(cards, (c) => c.da), otherUse: sumOf(cards, (c) => c.otherUse) };
   return { projects, projectTotals, cards, cardTotals, other, grand: sums(list) };
@@ -417,7 +408,7 @@ export function costTable(list, services = []) {
     const uses = {};
     for (const u of useTypes) uses[u] = sumOf(r.inv.filter(i => (i.useType || "") === u));
     const servicesTotal = sumOf(r.svc, (x) => x.total);
-    return { key: r.key, group: r.group, branch: r.branch, count: s.count, total: s.total, company: s.company, advances: s.advances, unclassified: s.unclassified,
+    return { key: r.key, group: r.group, branch: r.branch, projects: projectsOf(r.inv, r.svc), count: s.count, total: s.total, company: s.company, advances: s.advances, unclassified: s.unclassified,
       uses, services: servicesTotal, serviceCount: r.svc.length, costToCompany: (cents(s.company) + cents(servicesTotal)) / 1000 };
   }).sort((a, b) => GROUP_ORDER[a.group] - GROUP_ORDER[b.group]
     || (a.group === "card" ? cardNumber(a.branch) - cardNumber(b.branch) : b.total - a.total || b.costToCompany - a.costToCompany)
