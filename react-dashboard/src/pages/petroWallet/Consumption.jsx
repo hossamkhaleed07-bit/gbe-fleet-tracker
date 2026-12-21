@@ -1,15 +1,16 @@
-// Consumption: how fast the wallet is spent, per card / branch and per project, for a window
-// (last 7 / 30 days, this / last month, custom), and the "days left" forecast on a basis the
-// user picks.  Opened from the "Current balance" card.  Numbers: lib/petroConsumption.js;
-// the Excel file (same model): lib/petroConsumptionExport.js.
+// Consumption: how fast the wallet is spent, per card (cards only) and per project (every
+// invoice once), for a window (last 7 / 30 days, this / last month, custom); the estimated
+// budget for the next days (rate of the last 7 or 30 days x days) and the recharge it needs.
+// Opened from the "Current balance" card.  Numbers: lib/petroConsumption.js; the Excel file
+// (same model): lib/petroConsumptionExport.js; unmapped cards/branches: ./Mapping.jsx.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, CircleCheck, Download, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleCheck, Download, Link2, TriangleAlert } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { fmtDate, fmtMoney, fmtWhole } from "../../lib/petroWallet";
 import { loadProjectMapping } from "../../lib/petroWalletData";
 import {
-  BASES, DEFAULT_BASIS, NO_CARD, WINDOWS, consumptionModel, consumptionWindow, forecastBasis, projectResolver, rowDaily,
+  BASES, DEFAULT_BASIS, MAX_BUDGET_DAYS, WINDOWS, budgetDefaultDays, budgetModel, consumptionModel, consumptionWindow, projectResolver, rowDaily,
   saveBasis, saveWindow, savedBasis, savedWindow,
 } from "../../lib/petroConsumption";
 import { downloadConsumptionWorkbook } from "../../lib/petroConsumptionExport";
@@ -20,13 +21,16 @@ const pct = (x) => `${(x * 100).toFixed(1)}%`;
 
 export default function PetroWalletConsumption() {
   const { t, lang } = useLang();
-  const { all, services, summary: s, userEmail } = useWallet();
+  const navigate = useNavigate();
+  const { all, services, summary: s, userEmail, link } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.${key}`, vars);
   const day = (d) => fmtDate(d, lang);
 
   const [win, setWin] = useState(savedWindow);
   const [basis, setBasisState] = useState(savedBasis);
-  const [tab, setTab] = useState("card");
+  const defaultDays = budgetDefaultDays(s.today);
+  const [daysText, setDaysText] = useState(String(defaultDays));
+  const [tab, setTab] = useState("project");
   const [whoPays, setWhoPays] = useState(false);
   const [mapping, setMapping] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -42,8 +46,8 @@ export default function PetroWalletConsumption() {
     [win, ctx.today, ctx.loadedTo, ctx.openingDate]); // eslint-disable-line react-hooks/exhaustive-deps
   const resolver = useMemo(() => projectResolver(mapping?.periods ? { periods: mapping.periods } : { current: mapping?.current || [] }), [mapping]);
   const model = useMemo(() => (all ? consumptionModel({ all, services: services || [], window: w, resolver }) : null), [all, services, w, resolver]);
-  const fc = useMemo(() => (all ? forecastBasis(basis, { all, services: services || [], balance: s.balance, loadedTo: s.invoices_loaded_to, today: s.today, openingDate: s.opening_date, window: w }) : null),
-    [all, services, basis, s, w]);
+  const budget = useMemo(() => (all ? budgetModel({ all, services: services || [], resolver, basis, days: daysText, balance: s.balance, ...ctx }) : null),
+    [all, services, resolver, basis, daysText, s.balance, ctx.today, ctx.loadedTo, ctx.openingDate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!all || !mapping) return <WaitForInvoices title={k("title")} />;
 
@@ -61,13 +65,14 @@ export default function PetroWalletConsumption() {
     if (busy) return;
     setBusy(true);
     try {
-      await downloadConsumptionWorkbook({ model, forecast: fc, balance: s.balance, loadedTo: s.invoices_loaded_to, all, services: services || [], resolver },
-        { by: userEmail, at: riyadhNow() });
+      await downloadConsumptionWorkbook({ model, budget, balance: s.balance, loadedTo: s.invoices_loaded_to, today: s.today }, { by: userEmail, at: riyadhNow() });
     } finally { setBusy(false); }
   }
 
-  const basisName = (b) => k(`forecast.${b}`);
+  const basisName = (b) => k(`budget.${b}`);
   const sourceNote = mapping.error ? k("source.error") : k(`source.${resolver.source}`);
+  const nm = model.notMapped;
+  const label = (r) => (r.kind === "service" ? k("svcNoProject") : r.name || k("emptyBranch"));
 
   return (
     <>
@@ -76,6 +81,25 @@ export default function PetroWalletConsumption() {
           <Download size={15} /> {busy ? k("exporting") : k("export")}
         </button>
       </DetailHead>
+
+      {/* not mapped: never hidden */}
+      {!model.allMapped && (
+        <section className="pw-card pw-cons-banner" role="alert">
+          <div className="pw-cons-banner-head">
+            <TriangleAlert size={20} />
+            <div>
+              <b>{k("unmapped.title", { n: nm.list.length, amount: fmtMoney(nm.total) })}</b>
+              <p>{k("unmapped.sub", { projects: fmtMoney(model.byProject.totals.total), wallet: fmtMoney(model.total), diff: fmtMoney(nm.total) })}</p>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={() => navigate(link("mapping"))}><Link2 size={15} /> {k("unmapped.action")}</button>
+          </div>
+          <ul className="pw-cons-unmapped">
+            {nm.list.map(r => (
+              <li key={r.key}><b dir="ltr">{label(r)}</b> <span className="muted">{k(`map.cls.${r.kind === "service" ? "service" : r.kind}`)} · {t("petroWallet.pg.inv.count", { n: r.count + r.serviceCount })}</span> <span className="num">{fmtMoney(r.total)}</span></li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* window */}
       <section className="pw-card pw-cons-window">
@@ -105,46 +129,102 @@ export default function PetroWalletConsumption() {
         <Kpi tone="blue" label={k("kpi.avg")} value={model.avg} sub={[k("kpi.avgSub", { week: fmtWhole(model.week), month: fmtWhole(model.month) })]} />
       </section>
 
-      {/* forecast */}
-      <section className="pw-card pw-cons-forecast">
-        <header className="pw-card-head"><div><h3>{k("forecast.title")}</h3><p>{k("forecast.alertNote")}</p></div></header>
-        <div className="pw-cons-basis">
-          <span className="muted">{k("forecast.basis")}</span>
-          <div className="pw-seg" role="group" aria-label={k("forecast.basis")}>
-            {BASES.map(b => (
-              <button key={b} type="button" className={basis === b ? "on" : undefined} aria-pressed={basis === b} onClick={() => setBasis(b)}>
-                {basisName(b)}{b === DEFAULT_BASIS ? ` (${k("forecast.default")})` : ""}
-              </button>
-            ))}
-          </div>
-        </div>
-        {fc.daysLeft == null ? <p className="muted">{k("forecast.none")}</p> : (
-          <p className="pw-cons-forecast-line"><bdi>{k("forecast.line", { balance: fmtWhole(s.balance), rate: fmtMoney(fc.avg), days: Math.floor(fc.daysLeft), date: day(fc.runsOut) })}</bdi></p>
-        )}
-        <p className="muted pw-cons-small">{k("forecast.basisFrom", { basis: basisName(basis), from: day(fc.from), to: day(fc.to), n: fc.days, total: fmtMoney(fc.total) })}</p>
-      </section>
+      {/* estimated budget */}
+      <Budget budget={budget} basis={basis} setBasis={setBasis} basisName={basisName} daysText={daysText} setDaysText={setDaysText}
+        defaultDays={defaultDays} exportXlsx={exportXlsx} busy={busy} />
 
       {/* tables */}
       <section className="pw-card">
         <header className="pw-card-head pw-cons-head">
           <div className="pw-tabs" role="tablist">
-            {["card", "project"].map(x => (
+            {["project", "card"].map(x => (
               <button key={x} type="button" role="tab" aria-selected={tab === x} className={tab === x ? "active" : undefined} onClick={() => setTab(x)}>{k(`tabs.${x}`)}</button>
             ))}
           </div>
           <label className="pw-cons-toggle"><input type="checkbox" checked={whoPays} onChange={e => setWhoPays(e.target.checked)} /> {k("whoPays")}</label>
         </header>
         {tab === "card"
-          ? <RateTable model={model} data={model.byCard} kind="card" whoPays={whoPays} w={w} />
-          : <RateTable model={model} data={model.byProject} kind="project" whoPays={whoPays} w={w} />}
-        {tab === "project" && (
-          <p className="muted pw-cons-small">
-            {k("noProject")}: {k("noProjectSub", { cards: model.noneParts.cards, other: model.noneParts.other, unmapped: model.noneParts.unmappedBranches, services: model.noneParts.services })}
-            <br />{sourceNote}
-          </p>
-        )}
+          ? <RateTable model={model} data={model.byCard} kind="card" whoPays={whoPays} w={w}
+            out={{ label: k("offCard"), sub: model.offCard.names.length ? model.offCard.names.map(n => n || k("emptyBranch")).join(" · ") : null, ...model.offCard }} />
+          : <RateTable model={model} data={model.byProject} kind="project" whoPays={whoPays} w={w}
+            out={{ label: k("notMapped"), sub: nm.list.map(label).join(" · ") || null, ...nm }} />}
+        {tab === "project" && <p className="muted pw-cons-small">{sourceNote}</p>}
       </section>
     </>
+  );
+}
+
+function Budget({ budget: b, basis, setBasis, basisName, daysText, setDaysText, defaultDays, exportXlsx, busy }) {
+  const { t, lang } = useLang();
+  const k = (key, vars) => t(`petroWallet.cons.budget.${key}`, vars);
+  const day = (d) => fmtDate(d, lang);
+  const [view, setView] = useState("project");
+  const fc = b.basis;
+  const rows = view === "project" ? b.projects : b.cards;
+  const out = view === "project" ? b.notMapped : b.offCard;
+  const outLabel = t(`petroWallet.cons.${view === "project" ? "notMapped" : "offCard"}`);
+  return (
+    <section className="pw-card pw-cons-budget">
+      <header className="pw-card-head">
+        <div><h3>{k("title")}</h3><p>{k("sub")}</p></div>
+        <button type="button" className="btn pw-export" onClick={exportXlsx} disabled={busy}><Download size={15} /> {k("export")}</button>
+      </header>
+      <div className="pw-cons-budget-controls">
+        <label className="pw-cons-days">{k("days")}
+          <input type="number" inputMode="numeric" min={0} max={MAX_BUDGET_DAYS} value={daysText} onChange={e => setDaysText(e.target.value)} />
+        </label>
+        {daysText !== String(defaultDays)
+          ? <button type="button" className="pw-link" onClick={() => setDaysText(String(defaultDays))}>{k("toMonthEnd", { n: defaultDays })}</button>
+          : <span className="muted">{defaultDays ? k("monthEnd", { from: day(b.from), to: day(b.to) }) : k("monthEndsToday")}</span>}
+        <div className="pw-cons-basis">
+          <span className="muted">{k("basis")}</span>
+          <div className="pw-seg" role="group" aria-label={k("basis")}>
+            {BASES.map(x => (
+              <button key={x} type="button" className={basis === x ? "on" : undefined} aria-pressed={basis === x} onClick={() => setBasis(x)}>
+                {basisName(x)}{x === DEFAULT_BASIS ? ` (${t("petroWallet.cons.default")})` : ""}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <p className="muted pw-cons-small">{k("basisFrom", { basis: basisName(fc.key), from: day(fc.from), to: day(fc.to), n: fc.days, total: fmtMoney(fc.total) })}</p>
+
+      <dl className="pw-cons-sum">
+        <div><dt>{k("rate")}</dt><dd>{fmtMoney(b.rate)}</dd></div>
+        <div><dt>{k("estimate", { n: b.days })}</dt><dd><b>{fmtMoney(b.budget)}</b></dd></div>
+        {b.notLoadedDays > 0 && <div><dt>{k("notLoaded", { n: b.notLoadedDays })}</dt><dd>{fmtMoney(b.notLoaded)}</dd></div>}
+        <div><dt>{k("balance")}</dt><dd>{fmtMoney(b.balance)}</dd></div>
+        <div className={b.covered ? "ok" : "bad"}><dt>{k("recharge")}</dt><dd><b>{fmtMoney(b.recharge)}</b>{b.covered && <small> · {k("covered")}</small>}</dd></div>
+        <div><dt>{k("lasts")}</dt><dd className="pw-cons-lasts">{b.daysLeft == null ? "—" : k("lastsValue", { n: Math.floor(b.daysLeft), date: day(b.runsOut) })}</dd></div>
+      </dl>
+      {b.notLoadedDays > 0 && <p className="muted pw-cons-small">{k("notLoadedNote", { from: day(fc.to), n: b.notLoadedDays })}</p>}
+      <p className="muted pw-cons-small">{k("alertNote")}</p>
+
+      <div className="pw-tabs pw-cons-budget-tabs" role="tablist">
+        {["project", "card"].map(x => (
+          <button key={x} type="button" role="tab" aria-selected={view === x} className={view === x ? "active" : undefined} onClick={() => setView(x)}>{t(`petroWallet.cons.tabs.${x}`)}</button>
+        ))}
+      </div>
+      <div className="pw-table-wrap">
+        <table className="pw-table pw-cons-table">
+          <thead><tr>
+            <th>{t(`petroWallet.cons.col.${view}`)}</th><th className="num-cell">{k("colRate")}</th>
+            <th className="num-cell">{k("colBudget", { n: b.days })}</th><th className="num-cell pw-hide-sm">{t("petroWallet.cons.col.share")}</th>
+          </tr></thead>
+          <tbody>
+            {rows.map(r => (
+              <tr key={r.key}><td><b dir="ltr">{r.name}</b></td><td className="num-cell">{fmtMoney(r.rate)}</td>
+                <td className="num-cell"><b>{fmtMoney(r.budget)}</b></td><td className="num-cell pw-hide-sm">{b.budget ? pct(r.budget / b.budget) : "—"}</td></tr>
+            ))}
+            {!rows.length && <tr><td colSpan={4} className="muted">{t("petroWallet.cons.empty")}</td></tr>}
+          </tbody>
+          <tfoot>
+            {out.total > 0 && <tr className="pw-cons-out"><td>{outLabel}</td><td className="num-cell">{fmtMoney(out.rate)}</td><td className="num-cell">{fmtMoney(out.budget)}</td><td className="num-cell pw-hide-sm">{b.budget ? pct(out.budget / b.budget) : "—"}</td></tr>}
+            <tr><td>{t("petroWallet.cons.walletTotal")}</td><td className="num-cell">{fmtMoney(b.rate)}</td><td className="num-cell"><b>{fmtMoney(b.budget)}</b></td><td className="num-cell pw-hide-sm">{b.budget ? "100.0%" : "—"}</td></tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -159,31 +239,36 @@ function Kpi({ tone, label, value, sub, strong }) {
   );
 }
 
-// One table: by card / branch, or by project.  Highest first; "No project" / "no card" last.
+// One table: cards only, or projects only.  Highest first.  Under the rows: their total, the
+// one line outside them (not on a card / not mapped yet) and the wallet total.
 const SORTS = { fuel: (r) => r.fuel, services: (r) => r.services, total: (r) => r.total };
-function RateTable({ model, data, kind, whoPays, w }) {
+function RateTable({ model, data, kind, whoPays, w, out }) {
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const { link } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.${key}`, vars);
   const [sort, setSort] = useState("total");
   const [open, setOpen] = useState(null);
-  if (!data.rows.some(r => r.count || r.serviceCount)) return <Empty>{k("empty")}</Empty>;
+  if (!data.rows.length && !out.total) return <Empty>{k("empty")}</Empty>;
 
-  const rows = data.rows.slice().sort((a, b) => (a.kind === "none") - (b.kind === "none") || SORTS[sort](b) - SORTS[sort](a) || a.total - b.total);
-  const name = (r) => (r.kind === "none" ? (kind === "project" ? k("noProject") : k("noCard")) : r.name || k("emptyBranch"));
-  const pageOf = (r) => {
-    if (kind !== "card" || r.key === NO_CARD) return null;
-    if (r.kind === "card") return `cost/card/${encodeURIComponent(r.name)}`;
-    if (r.kind === "project") return `cost/project/${encodeURIComponent(r.name)}`;
-    return "cost/other";
-  };
+  const rows = data.rows.slice().sort((a, b) => SORTS[sort](b) - SORTS[sort](a) || a.total - b.total);
+  const pageOf = (r) => (kind === "card" ? `cost/card/${encodeURIComponent(r.name)}` : null);
   const ok = kind === "card" ? model.check.byCard : model.check.byProject;
   const cols = 8 + (whoPays ? 2 : 0);
   const Th = ({ id, children, num = true, cls = "" }) => (
     <th className={`${num ? "num-cell" : ""} ${cls}`.trim()}>
       {SORTS[id] ? <button type="button" className={`pw-cons-sort${sort === id ? " on" : ""}`} onClick={() => setSort(id)}>{children}</button> : children}
     </th>
+  );
+  const Money = ({ r, strongTotal }) => (
+    <>
+      <td className="num-cell pw-hide-sm">{fmtMoney(r.fuel)}</td>
+      <td className="num-cell pw-hide-sm">{fmtMoney(r.services)}</td>
+      <td className="num-cell">{strongTotal ? <b>{fmtMoney(r.total)}</b> : fmtMoney(r.total)}</td>
+      <td className="num-cell">{fmtMoney(r.avg)}</td>
+      <td className="num-cell pw-hide-sm">{fmtMoney(r.week)}</td>
+      <td className="num-cell pw-hide-sm">{fmtMoney(r.month)}</td>
+    </>
   );
 
   return (
@@ -209,19 +294,14 @@ function RateTable({ model, data, kind, whoPays, w }) {
               const toggle = () => setOpen(isOpen ? null : r.key);
               return (
                 <Fragment key={r.key}>
-                  <tr className={`pw-row-link${r.kind === "none" ? " pw-cons-none" : ""}`} tabIndex={0} aria-expanded={isOpen} onClick={toggle}
+                  <tr className="pw-row-link" tabIndex={0} aria-expanded={isOpen} onClick={toggle}
                     onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } }}>
                     <td>
                       <ChevronDown size={14} className={`pw-chev${isOpen ? " open" : ""}`} />{" "}
-                      <b dir={r.kind === "none" ? undefined : "ltr"}>{name(r)}</b>
+                      <b dir="ltr">{r.name}</b>
                       <span className="pw-age">{t("petroWallet.pg.inv.count", { n: r.count })}{r.serviceCount ? ` · ${r.serviceCount} ${k("col.services")}` : ""}</span>
                     </td>
-                    <td className="num-cell pw-hide-sm">{fmtMoney(r.fuel)}</td>
-                    <td className="num-cell pw-hide-sm">{fmtMoney(r.services)}</td>
-                    <td className="num-cell"><b>{fmtMoney(r.total)}</b></td>
-                    <td className="num-cell">{fmtMoney(r.avg)}</td>
-                    <td className="num-cell pw-hide-sm">{fmtMoney(r.week)}</td>
-                    <td className="num-cell pw-hide-sm">{fmtMoney(r.month)}</td>
+                    <Money r={r} strongTotal />
                     <td className="num-cell pw-hide-sm">{pct(r.share)}</td>
                     {whoPays && <td className="num-cell pw-hide-sm">{fmtMoney(r.company)}</td>}
                     {whoPays && <td className="num-cell pw-hide-sm">{fmtMoney(r.advances)}</td>}
@@ -239,18 +319,28 @@ function RateTable({ model, data, kind, whoPays, w }) {
               );
             })}
           </tbody>
-          <tfoot><tr>
-            <td>{k("totalRow")} {ok && <CircleCheck size={14} className="pw-cons-ok" aria-label="OK" />}</td>
-            <td className="num-cell pw-hide-sm">{fmtMoney(data.totals.fuel)}</td>
-            <td className="num-cell pw-hide-sm">{fmtMoney(data.totals.services)}</td>
-            <td className="num-cell"><b>{fmtMoney(data.totals.total)}</b></td>
-            <td className="num-cell">{fmtMoney(data.totals.avg)}</td>
-            <td className="num-cell pw-hide-sm">{fmtMoney(data.totals.week)}</td>
-            <td className="num-cell pw-hide-sm">{fmtMoney(data.totals.month)}</td>
-            <td className="num-cell pw-hide-sm">{model.total ? "100.0%" : "—"}</td>
-            {whoPays && <td className="pw-hide-sm" />}
-            {whoPays && <td className="pw-hide-sm" />}
-          </tr></tfoot>
+          <tfoot>
+            <tr>
+              <td>{kind === "card" ? k("cardsTotal") : k("projectsTotal")}</td>
+              <Money r={data.totals} strongTotal />
+              <td className="num-cell pw-hide-sm">{pct(model.total ? data.totals.total / model.total : 0)}</td>
+              {whoPays && <td className="pw-hide-sm" />}{whoPays && <td className="pw-hide-sm" />}
+            </tr>
+            {out.total > 0 && (
+              <tr className="pw-cons-out">
+                <td>{out.label}{out.sub && <span className="pw-age">{out.sub}</span>}</td>
+                <Money r={out} />
+                <td className="num-cell pw-hide-sm">{pct(out.share)}</td>
+                {whoPays && <td className="pw-hide-sm" />}{whoPays && <td className="pw-hide-sm" />}
+              </tr>
+            )}
+            <tr className="pw-cons-wallet">
+              <td>{k("walletTotal")} {ok && <CircleCheck size={14} className="pw-cons-ok" aria-label="OK" />}</td>
+              <Money r={model} strongTotal />
+              <td className="num-cell pw-hide-sm">{model.total ? "100.0%" : "—"}</td>
+              {whoPays && <td className="pw-hide-sm" />}{whoPays && <td className="pw-hide-sm" />}
+            </tr>
+          </tfoot>
         </table>
       </div>
       <p className="muted pw-cons-small" dir="auto">{fmtDate(w.from, lang)} – {fmtDate(w.to, lang)}</p>

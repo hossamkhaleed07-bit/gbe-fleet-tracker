@@ -1,23 +1,27 @@
 // PetroApp Wallet: consumption rates (the "Current balance" card's breakdown).
 //   consumptionWindow()  -> the from..to of a window (last 7 / 30 days, this / last month, custom)
 //   projectResolver()    -> branch + invoice date -> project (066 mapping, or 074's dated periods)
-//   consumptionModel()   -> totals, by card, by project, daily, for one window
-//   forecastBasis()      -> the rate the "days left" forecast uses (7 / 14 / 30 days or the window)
+//   consumptionModel()   -> totals, by card (cards only), by project (mapped only), daily
+//   forecastBasis()      -> the rate (last 7 or 30 days) and when the balance runs out
+//   budgetModel()        -> rate x days = estimated budget, per project / card, recharge needed
 //
 // Consumption = what left the wallet: every PetroApp fuel invoice (any status: company and
 // advances alike) + every service invoice that is not voided (068).  The same rows as the
 // wallet's "spent" and the usage report's PetroApp total for the same dates.
+// Every amount is in exactly one row of each view, or in its one line outside the rows:
+//   by card:    GBE-CRD-n rows + "not on a card" (branches, Supervisor / empty, services without a card)
+//   by project: project rows + "not mapped yet" (Branch values with no project; listed one by one)
 // The page and the Excel export (petroConsumptionExport.js) both use this model.
 import { addDays, branchClass, branchLabel, daysBetween, normBranch } from "./petroWalletData";
 
 export const WINDOWS = ["7d", "30d", "this-month", "last-month", "custom"];
 export const DEFAULT_WINDOW = "30d";
-export const BASES = ["7d", "14d", "30d", "window"];
-export const DEFAULT_BASIS = "14d";   // the database's rule (petroapp_wallet_summary), which the bell uses
+export const BASES = ["7d", "30d"];
+export const DEFAULT_BASIS = "30d";    // decided 21 Dec; the bell stays on the database's 14 days
 export const WEEK_DAYS = 7;
 export const MONTH_DAYS = 30;          // "per month" = avg/day x 30 (decided 19 Dec)
-export const NO_PROJECT = "__none";
-export const NO_CARD = "__nocard";
+export const MAX_BUDGET_DAYS = 366;
+export const SERVICE_NO_PROJECT = "__svc";
 
 const cents = (v) => Math.round(Number(v || 0) * 1000);
 const sar = (c) => c / 1000 || 0;
@@ -99,9 +103,8 @@ function table(groups, days, grandCents) {
       serviceList: g.svc.slice().sort((a, b) => b.date.localeCompare(a.date)),
     };
   });
-  // highest first; "No project" / "no card" always last, whatever its amount
-  const last = (r) => (r.kind === "none" ? 1 : 0);
-  rows.sort((a, b) => last(a) - last(b) || b.total - a.total || String(a.name).localeCompare(String(b.name), "en", { numeric: true }));
+  // highest first
+  rows.sort((a, b) => b.total - a.total || String(a.name).localeCompare(String(b.name), "en", { numeric: true }));
   const fuel = rows.reduce((n, r) => n + cents(r.fuel), 0);
   const svc = rows.reduce((n, r) => n + cents(r.services), 0);
   const totals = { count: rows.reduce((n, r) => n + r.count, 0), serviceCount: rows.reduce((n, r) => n + r.serviceCount, 0), fuel: sar(fuel), services: sar(svc), ...rate(fuel + svc, days) };
@@ -113,8 +116,15 @@ function addTo(groups, key, name, kind) {
   return groups.get(key);
 }
 
+// What is outside the rows of a view (not on a card / not mapped yet): one line.
+function outside(inv, svc, days, grandCents) {
+  const fuel = inv.reduce((n, i) => n + cents(i.cost), 0);
+  const svcC = svc.reduce((n, x) => n + cents(x.total), 0);
+  return { count: inv.length, serviceCount: svc.length, fuel: sar(fuel), services: sar(svcC), ...rate(fuel + svcC, days), share: grandCents ? (fuel + svcC) / grandCents : 0 };
+}
+
 // The window's consumption.  all: prepareInvoices() list; services: prepareServices() list;
-// resolver: projectResolver().  Returns totals, byCard, byProject, daily and a self-check.
+// resolver: projectResolver().  Returns totals, byCard + offCard, byProject + unmapped, daily, checks.
 export function consumptionModel({ all, services = [], window: w, resolver = projectResolver() }) {
   const inv = (all || []).filter(i => i.date >= w.from && i.date <= w.to);
   const svc = activeServices(services, w.from, w.to);
@@ -122,34 +132,34 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
   const svcC = svc.reduce((n, s) => n + cents(s.total), 0);
   const grandC = fuelC + svcC;
 
-  // by card: one row per invoice Branch (cards, project branches, Supervisor / Management / empty);
-  // a service goes to its own card (068), or to "services without card"
-  const cards = new Map();
-  for (const i of inv) addTo(cards, branchKey(i.branch), i.branch || "", branchClass(i.branch)).inv.push(i);
+  // by card: GBE-CRD-n only (fuel by its Branch, a service by its own card, 068)
+  const cards = new Map(); const offInv = []; const offSvc = []; const offNames = new Set();
+  for (const i of inv) {
+    if (branchClass(i.branch) === "card") addTo(cards, branchKey(i.branch), branchLabel(i.branch), "card").inv.push(i);
+    else { offInv.push(i); offNames.add(normBranch(i.branch)); }
+  }
   for (const s of svc) {
-    if (s.card) addTo(cards, branchKey(s.card), branchLabel(s.card), branchClass(s.card)).svc.push(s);
-    else addTo(cards, NO_CARD, "", "none").svc.push(s);
+    if (s.card && branchClass(s.card) === "card") addTo(cards, branchKey(s.card), branchLabel(s.card), "card").svc.push(s);
+    else offSvc.push(s);
   }
   // by project: fuel through the mapping on the invoice date; services by their own project (068)
-  const projects = new Map();
-  addTo(projects, NO_PROJECT, "", "none");   // always there, even at 0
+  const projects = new Map(); const unmapped = new Map(); const unInv = []; const unSvc = [];
   for (const i of inv) {
     const p = resolver.of(i.branch, i.date);
-    (p ? addTo(projects, p.toLowerCase(), p, "project") : projects.get(NO_PROJECT)).inv.push(i);
+    if (p) { addTo(projects, p.toLowerCase(), p, "project").inv.push(i); continue; }
+    unInv.push(i);
+    addTo(unmapped, branchKey(i.branch), normBranch(i.branch), branchClass(i.branch)).inv.push(i);
   }
   for (const s of svc) {
     const p = String(s.project || "").trim();
-    (p ? addTo(projects, p.toLowerCase(), p, "project") : projects.get(NO_PROJECT)).svc.push(s);
+    if (p) { addTo(projects, p.toLowerCase(), p, "project").svc.push(s); continue; }
+    unSvc.push(s);
+    addTo(unmapped, SERVICE_NO_PROJECT, "", "service").svc.push(s);
   }
   const byCard = table(cards, w.days, grandC);
   const byProject = table(projects, w.days, grandC);
-
-  // what makes up "No project", for the note under the table
-  const none = projects.get(NO_PROJECT);
-  const noneParts = { cards: 0, other: 0, unmappedBranches: 0, services: none.svc.length };
-  for (const i of none.inv) {
-    if (i.cls === "card") noneParts.cards += 1; else if (i.cls === "other") noneParts.other += 1; else noneParts.unmappedBranches += 1;
-  }
+  const offCard = { ...outside(offInv, offSvc, w.days, grandC), names: [...offNames].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) };
+  const notMapped = { ...outside(unInv, unSvc, w.days, grandC), list: table(unmapped, w.days, grandC).rows };
 
   // every day of the window, zero days included
   const fuelByDay = new Map(); const svcByDay = new Map();
@@ -164,15 +174,15 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
   }
 
   const check = {
-    byCard: cents(byCard.totals.total) === grandC,
-    byProject: cents(byProject.totals.total) === grandC,
+    byCard: cents(byCard.totals.total) + cents(offCard.total) === grandC,
+    byProject: cents(byProject.totals.total) + cents(notMapped.total) === grandC,
     daily: run === grandC,
   };
   return {
     window: w, source: resolver.source,
     fuel: sar(fuelC), services: sar(svcC), count: inv.length, serviceCount: svc.length, noCost: inv.filter(i => i.noCost).length,
     ...rate(grandC, w.days),
-    byCard, byProject, noneParts, daily, check, ok: check.byCard && check.byProject && check.daily,
+    byCard, offCard, byProject, notMapped, allMapped: notMapped.list.length === 0, daily, check, ok: check.byCard && check.byProject && check.daily,
   };
 }
 
@@ -189,26 +199,57 @@ export function rowDaily(row, w) {
   return out;
 }
 
-// The forecast: balance / average per day of the basis.  "14d" is the database's rule
-// (petroapp_wallet_summary): the 14 days ending on loaded-to, never before the opening date;
-// the average rounded to 2 decimals and days left to 1, as there.
-export function forecastBasis(key, { all, services = [], balance, loadedTo, today, openingDate, window: w }) {
-  let from; let to;
-  if (key === "window" && w) { from = w.from; to = w.to; }
-  else {
-    const n = key === "7d" ? 7 : key === "30d" ? 30 : 14;
-    to = loadedTo || today;
-    from = addDays(to, -(n - 1));
-    if (openingDate && from < openingDate) from = openingDate;
-  }
-  const days = to >= from ? daysBetween(from, to) + 1 : 0;
+// The rate basis: the last 7 or 30 days ending on the last day invoices are loaded to,
+// never before the opening date.
+export function basisWindow(key, { loadedTo, today, openingDate }) {
+  const n = key === "7d" ? 7 : 30;
+  const to = loadedTo || today;
+  let from = addDays(to, -(n - 1));
+  if (openingDate && from < openingDate) from = openingDate;
+  return { key: n === 7 ? "7d" : "30d", from, to, days: to >= from ? daysBetween(from, to) + 1 : 0 };
+}
+
+// The forecast: balance / rate per day of the basis (not rounded; shown to 2 decimals).
+export function forecastBasis(key, { all, services = [], balance, loadedTo, today, openingDate }) {
+  const { from, to, days, key: k } = basisWindow(key, { loadedTo, today, openingDate });
   const totalC = (all || []).filter(i => i.date >= from && i.date <= to).reduce((n, i) => n + cents(i.cost), 0)
     + activeServices(services, from, to).reduce((n, s) => n + cents(s.total), 0);
   const total = sar(totalC);
-  const avg = days ? Math.round((total / days) * 100) / 100 : null;
-  const daysLeft = avg > 0 ? Math.round((Math.max(Number(balance) || 0, 0) / avg) * 10) / 10 : null;
+  const avg = days ? total / days : null;
+  const daysLeft = avg > 0 ? Math.max(Number(balance) || 0, 0) / avg : null;
   const base = loadedTo || today;
-  return { key, from, to, days, total, avg, daysLeft, runsOut: daysLeft == null ? null : addDays(base, Math.floor(daysLeft)) };
+  return { key: k, from, to, days, total, avg, daysLeft, runsOut: daysLeft == null ? null : addDays(base, Math.floor(daysLeft)) };
+}
+
+// Days left in today's month after today (21 Dec -> 10: 22..31 Dec; 31 Dec -> 0).
+export function budgetDefaultDays(today) {
+  const [y, m] = today.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return last - Number(today.slice(8, 10));
+}
+export const budgetDays = (v) => Math.min(MAX_BUDGET_DAYS, Math.max(0, Math.floor(Number(v) || 0)));
+
+// The estimated budget: rate per day (the basis) x days, in total, per project and per card;
+// plus the days already spent but not loaded yet (loaded-to+1 .. today, D3); recharge needed =
+// budget + not loaded - balance, never below 0.
+export function budgetModel({ all, services = [], resolver = projectResolver(), basis, days, balance, loadedTo, today, openingDate }) {
+  const n = budgetDays(days);
+  const fc = forecastBasis(basis, { all, services, balance, loadedTo, today, openingDate });
+  const m = consumptionModel({ all, services, window: { key: fc.key, from: fc.from, to: fc.to, days: fc.days }, resolver });
+  const line = (r) => ({ key: r.key, name: r.name, kind: r.kind, total: r.total, rate: r.avg, budget: r.avg * n });
+  const rateAll = m.avg;
+  const notLoadedDays = loadedTo && loadedTo < today ? daysBetween(loadedTo, today) : 0;
+  const budget = rateAll * n;
+  const notLoaded = rateAll * notLoadedDays;
+  const bal = Number(balance) || 0;
+  const recharge = Math.max(0, budget + notLoaded - bal);
+  return {
+    basis: fc, days: n, from: addDays(today, 1), to: n ? addDays(today, n) : today, model: m,
+    projects: m.byProject.rows.map(line), notMapped: { ...line({ ...m.notMapped, key: "", name: "", kind: "none" }) },
+    cards: m.byCard.rows.map(line), offCard: { ...line({ ...m.offCard, key: "", name: "", kind: "none" }) },
+    rate: rateAll, budget, notLoadedDays, notLoaded, balance: bal, recharge, covered: recharge === 0,
+    daysLeft: fc.daysLeft, runsOut: fc.runsOut,
+  };
 }
 
 // The basis remembered in this browser.
@@ -218,7 +259,7 @@ export function savedBasis() {
 }
 export function saveBasis(v) { try { localStorage.setItem(BASIS_KEY, v); } catch { /* private mode */ } }
 
-// The window last chosen on the Consumption page (the card uses it for the "window" basis).
+// The window last chosen on the Consumption page.
 const WINDOW_KEY = "pw.consumptionWindow";
 export function savedWindow() {
   try {

@@ -590,3 +590,36 @@
   .pw-cons-basis .pw-seg button:nth-child(-n+2) { border-top: 0; }
   .pw-cons-basis .pw-seg button:nth-child(odd) { border-inline-start: 0; }
 }
+
+/* Consumption v2: not-mapped banner, estimated budget, mapping screen */
+.pw-check.warn { background: var(--c-orange-bg); color: var(--c-orange-ink); }
+.pw-cons-banner { background: var(--c-orange-bg); color: var(--c-orange-ink); }
+.pw-cons-banner-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.pw-cons-banner-head > div { flex: 1 1 260px; }
+.pw-cons-banner-head p { margin: 4px 0 0; font-size: 0.84rem; }
+.pw-cons-unmapped { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.pw-cons-unmapped li { display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 10px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 0.8rem; }
+.pw-cons-unmapped .num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.pw-cons-budget-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 6px; }
+.pw-cons-days { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.86rem; }
+.pw-cons-days input { width: 5.5rem; padding: 0.4rem 0.5rem; border: 1px solid var(--border); border-radius: 10px; font: inherit; background: var(--surface); color: var(--text); }
+.pw-cons-budget-controls .pw-cons-basis { margin-inline-start: auto; }
+.pw-cons-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 12px 0; }
+.pw-cons-sum > div { padding: 10px 12px; border-radius: 12px; background: var(--c-blue-bg); }
+.pw-cons-sum > div.ok { background: var(--c-green-bg); color: var(--c-green-ink); }
+.pw-cons-sum > div.bad { background: var(--c-red-bg); color: var(--c-red-ink); }
+.pw-cons-sum dt { font-size: 0.76rem; opacity: 0.85; }
+.pw-cons-sum dd { margin: 2px 0 0; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.pw-cons-sum small { font-size: 0.74rem; }
+.pw-cons-budget-tabs { margin: 8px 0; }
+.pw-cons-table tfoot tr.pw-cons-out td { font-weight: 500; color: var(--c-orange-ink); }
+.pw-cons-table tfoot tr.pw-cons-wallet td { font-weight: 700; border-top: 2px solid var(--border); }
+.pw-cons-table tfoot .pw-age { display: block; white-space: normal; max-width: 420px; }
+.pw-map-input { width: 100%; min-width: 9rem; padding: 0.4rem 0.55rem; border: 1px solid var(--border); border-radius: 10px; font: inherit; background: var(--surface); color: var(--text); }
+.pw-map-dirty td { background: var(--c-blue-bg); }
+@media (max-width: 640px) {
+  .pw-cons-budget-controls .pw-cons-basis { margin-inline-start: 0; width: 100%; }
+  .pw-cons-sum { grid-template-columns: 1fr 1fr; }
+}
+.pw-cons-budget-controls .muted, .pw-cons-budget-controls .pw-link { font-size: 0.82rem; }
+.pw-cons-sum dd small, .pw-cons-sum .pw-cons-lasts { font-size: 0.86rem; }
