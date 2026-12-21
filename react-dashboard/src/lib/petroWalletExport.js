@@ -14,6 +14,7 @@ import { addEditHistorySheet } from "./petroWalletEditHistory";
 import {
   AGING, accountingView, addDays, advancesAging, branchClass, branchLabel, costTable, dailyStatement, rechargesView, servicesView, sumOf, walletLedger,
 } from "./petroWalletData";
+import { projectOf, projectText } from "./invoiceProject";
 
 export const exportFileName = (from, to) => `GBE_PetroApp_Wallet_${from}_to_${to}.xlsx`;
 export const COMPANY = "GBE Logistics";
@@ -36,6 +37,8 @@ const DAY_ORDER = { recharge: 0, adjustment: 1, company: 2, advance: 2, unclassi
 const CLASS_LABEL = { company: "Company Cost", settled: "Advance", outstanding: "Advance", waiting: "Advance", unclassified: "Unclassified" };
 const ADVANCE_STATE = { settled: "Settled", outstanding: "Open", waiting: "Open (waiting for NID)" };
 const GROUP_LABEL = { project: "Project", card: "Card", other: "Other" };
+// An invoice the shared project rule (invoiceProject.js) can't place: no LH Use, no mapping, not a project branch.
+export const NOT_PLACED = "Not mapped yet";
 
 export function personText(p) {
   if (!p) return "";
@@ -213,6 +216,7 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     ...(hasUnclassified ? [{ header: "Unclassified", key: "unclassified", type: "money" }] : []),
     ...useCols,
     { header: "Services", key: "services", type: "money" }, { header: "Cost to company", key: "ctc", type: "money", width: 16 }, { header: "Share of cost", key: "share", type: "pct", width: 11 },
+    { header: "Project", key: "project", width: 22 },
   ]);
   S.advances = newSheet(wb, "Advances", "Advances receivable — start + issued − settled = end (apart from the wallet)", meta, [
     { header: "Item", key: "item", width: 52 }, { header: "Amount (SAR)", key: "amount", type: "money", width: 18 }, { header: "Source / note", key: "note", width: 70 },
@@ -235,6 +239,7 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     { header: "Classification", key: "cls", width: 14 }, { header: "Advance", key: "adv", width: 20 }, { header: "Deduction Code", key: "code", width: 20, type: "text" },
     { header: "Settlement Date", key: "settledOn", type: "date", width: 15 }, { header: "Date Estimated", key: "estimated", width: 10 },
     { header: "Fuel Type", key: "fuel", width: 10 }, { header: "User", key: "user", width: 18 }, { header: "Cost", key: "cost", type: "money" },
+    { header: "Project", key: "project", width: 14 },
   ]);
   S.services = newSheet(wb, "Service Invoices", "PetroApp service invoices (oil change and other services) — one row per receipt line", meta, [
     { header: "Date", key: "date", type: "date" }, { header: "Receipt No.", key: "receipt", width: 13, type: "text" }, { header: "Vehicle", key: "plate", width: 13, type: "text" },
@@ -254,7 +259,7 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
   {
     const s = S.invoices;
     INV.first = s.row + 1;
-    for (const i of model.invoices) s.add({ date: i.date, inv: i.invoiceNumber || "", branch: i.branch || "", group: GROUP_LABEL[i.cls], cardType: i.cardType || "",
+    for (const i of model.invoices) s.add({ date: i.date, inv: i.invoiceNumber || "", branch: i.branch || "", project: projectOf(i) || NOT_PLACED, group: GROUP_LABEL[i.cls], cardType: i.cardType || "",
       useType: i.useType || "", person: hasPerson(i) ? personText(i) : "", nid: nidText(i, isAdmin), status: i.status || "", cls: CLASS_LABEL[i.kind],
       adv: ADVANCE_STATE[i.kind] || "", code: i.code || "", settledOn: i.settledOn || "", estimated: i.settledOn ? (i.estimated ? "Yes" : "No") : "",
       fuel: i.fuelType || "", user: i.userName || "", cost: i.noCost ? null : i.cost });
@@ -395,7 +400,7 @@ export function buildWalletWorkbook(ExcelJS, model, { by = "", at = "", isAdmin 
     for (const r of cost.rows) {
       const row = s.row + 1; const c = crit(r, row);
       const v = {
-        group: GROUP_LABEL[r.group], branch: r.branch || "(empty)",
+        group: GROUP_LABEL[r.group], branch: r.branch || "(empty)", project: projectText(r.projects, NOT_PLACED),
         count: f(`COUNTIFS(${INV.r("branch")},${c})`, r.count),
         total: f(`SUMIFS(${INV.r("cost")},${INV.r("branch")},${c})`, r.total),
         company: f(`SUMIFS(${INV.r("cost")},${INV.r("branch")},${c},${INV.r("cls")},"Company Cost")`, r.company),

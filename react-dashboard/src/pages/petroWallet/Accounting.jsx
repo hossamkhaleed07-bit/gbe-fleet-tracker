@@ -12,7 +12,7 @@ import { fmtDate, fmtMoney, fmtMonth } from "../../lib/petroWallet";
 import {
   LEDGER_GROUPINGS, accountingView, companyCostView, costTable, groupDetail, groupLedger, groupTotals, servicesView, settlementsView, walletLedger,
 } from "../../lib/petroWalletData";
-import { DetailHead, Empty, Person, WaitForInvoices, rowLink, useWallet, useWorkbookExport } from "./shared";
+import { DetailHead, Empty, Person, WaitForInvoices, rowLink, useWallet, useWorkbookExport, ProjectCell } from "./shared";
 
 const Ok = ({ ok }) => (ok ? <CircleCheck size={15} className="pw-ok-ico" /> : <TriangleAlert size={15} className="pw-bad-ico" />);
 const Amt = ({ v }) => (v ? <>{fmtMoney(v)}</> : <span className="muted">—</span>);
@@ -272,6 +272,7 @@ export default function PetroWalletAccounting() {
             <table className="pw-table pw-cost-table">
               <thead><tr>
                 <th>{t("petroWallet.pg.acc.ct.branch")}</th>
+                <th>{t("petroWallet.pg.cost.projectCol")}</th>
                 <th className="num-cell">{t("petroWallet.pg.cost.invoices")}</th>
                 <th className="num-cell">{t("petroWallet.pg.acc.ct.fuel")}</th>
                 <th className="num-cell">{t("petroWallet.pg.acc.ct.company")}</th>
@@ -289,14 +290,15 @@ export default function PetroWalletAccounting() {
                       <tr key={r.key}>
                         <td className="pw-nowrap">{r.group === "card" ? <span className="pw-code" dir="ltr">{r.branch}</span> : <b>{r.branch || t("petroWallet.pg.cost.emptyBranch")}</b>}
                           {" "}<span className="pw-age">{t(`petroWallet.pg.acc.ct.group.${r.group}`)}</span></td>
+                        <td><ProjectCell list={r.projects} /></td>
                         {ctCells(r)}
                       </tr>
                     ))}
-                    <tr className="pw-sum-row"><td>{t(`petroWallet.pg.acc.ct.subtotal.${g.group}`)}</td>{ctCells(g)}</tr>
+                    <tr className="pw-sum-row"><td>{t(`petroWallet.pg.acc.ct.subtotal.${g.group}`)}</td><td />{ctCells(g)}</tr>
                   </Fragment>
                 ))}
               </tbody>
-              <tfoot><tr><td>{t("petroWallet.pg.total")}</td>{ctCells({ ...ct.total, share: ct.total.costToCompany ? 1 : 0 })}</tr></tfoot>
+              <tfoot><tr><td>{t("petroWallet.pg.total")}</td><td />{ctCells({ ...ct.total, share: ct.total.costToCompany ? 1 : 0 })}</tr></tfoot>
             </table>
           </div>
         )}

@@ -1,6 +1,7 @@
 // PetroApp Wallet: consumption rates (the "Current balance" card's breakdown).
 //   consumptionWindow()  -> the from..to of a window (last 7 / 30 days, this / last month, custom)
-//   projectResolver()    -> branch + invoice date -> project (066 mapping, or 074's dated periods)
+//   projectResolver()    -> branch + invoice date -> mapped project (066, or 074's dated periods)
+//   (an invoice's project: invoiceProject.js, the rule every page shares)
 //   consumptionModel()   -> totals, by card (cards only), by project (mapped only), daily
 //   forecastBasis()      -> the rate (last 7 or 30 days) and when the balance runs out
 //   budgetModel()        -> rate x days = estimated budget, per project / card, recharge needed
@@ -10,9 +11,10 @@
 // wallet's "spent" and the usage report's PetroApp total for the same dates.
 // Every amount is in exactly one row of each view, or in its one line outside the rows:
 //   by card:    GBE-CRD-n rows + "not on a card" (branches, Supervisor / empty, services without a card)
-//   by project: project rows + "not mapped yet" (Branch values with no project; listed one by one)
+//   by project: project rows + "not mapped yet" (invoices the shared rule can't place; listed by Branch)
 // The page and the Excel export (petroConsumptionExport.js) both use this model.
-import { addDays, branchClass, branchLabel, daysBetween, normBranch } from "./petroWalletData";
+import { addDays, daysBetween } from "./petroWalletData";
+import { branchClass, branchKey, branchLabel, invoiceProject, normBranch, projectResolver } from "./invoiceProject";
 
 export const WINDOWS = ["7d", "30d", "this-month", "last-month", "custom"];
 export const DEFAULT_WINDOW = "30d";
@@ -53,31 +55,7 @@ export function consumptionWindow(key, { today, loadedTo, openingDate, from: cus
   return { key, from, to, days, cut, asked, partial: !!loadedTo && loadedTo < to };
 }
 
-// Branch key, as the database builds it (066 private.petroapp_branch_key).
-export const branchKey = (b) => normBranch(b).toLowerCase();
-
-// branch + date -> project name, or null (no project).
-//   periods (074, petroapp_branch_project_periods): the period of the branch covering the date;
-//   current (066, petroapp_branch_projects): one project per branch, valid always.
-// 074 seeds its periods from the 066 table with no dates, so both give the same projects
-// until a card is moved with a date.
-export function projectResolver({ periods = null, current = [] } = {}) {
-  if (periods) {
-    const byKey = new Map();
-    for (const p of periods) {
-      const k = p.branch_key || branchKey(p.branch);
-      if (!byKey.has(k)) byKey.set(k, []);
-      byKey.get(k).push({ project: String(p.project || "").trim(), from: p.valid_from ? String(p.valid_from).slice(0, 10) : null, to: p.valid_to ? String(p.valid_to).slice(0, 10) : null });
-    }
-    const of = (branch, date) => {
-      const hit = (byKey.get(branchKey(branch)) || []).find(p => (!p.from || date >= p.from) && (!p.to || date <= p.to));
-      return hit?.project || null;
-    };
-    return { source: "periods", of };
-  }
-  const map = new Map((current || []).map(m => [m.branch_key || branchKey(m.branch), String(m.project || "").trim()]));
-  return { source: "current", of: (branch) => map.get(branchKey(branch)) || null };
-}
+export { branchKey, projectResolver } from "./invoiceProject";
 
 // Services that count: not voided, dated in from..to.
 const activeServices = (services, from, to) => (services || []).filter(s => !s.voided && s.date >= from && s.date <= to);
@@ -145,7 +123,7 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
   // by project: fuel through the mapping on the invoice date; services by their own project (068)
   const projects = new Map(); const unmapped = new Map(); const unInv = []; const unSvc = [];
   for (const i of inv) {
-    const p = resolver.of(i.branch, i.date);
+    const p = invoiceProject(i, resolver).project;   // the shared rule (invoiceProject.js)
     if (p) { addTo(projects, p.toLowerCase(), p, "project").inv.push(i); continue; }
     unInv.push(i);
     addTo(unmapped, branchKey(i.branch), normBranch(i.branch), branchClass(i.branch)).inv.push(i);

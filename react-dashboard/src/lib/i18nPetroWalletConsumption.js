@@ -115,9 +115,9 @@ export const PETRO_WALLET_CONS_I18N = {
     totalRow: "الإجمالي",
     checkBad: "الجدول مش بيجمّع للإجمالي ({total}). بلّغ.",
     source: {
-      current: "المشاريع: الربط الحالي (066)، مشروع واحد لكل فرع.",
-      periods: "المشاريع: الربط بالتاريخ (074)، حسب تاريخ الفاتورة.",
-      error: "مش قادر أقرا ربط الكروت بالمشاريع، فكل حاجة ظاهرة \"مش مربوطة\".",
+      current: "المشروع بنفس القاعدة في كل الصفحات: LH Use = ADM، بعدين ربط الكارت/الفرع (066، مشروع واحد لكل فرع)، بعدين الفرع اللي اسمه مشروع.",
+      periods: "المشروع بنفس القاعدة في كل الصفحات: LH Use = ADM، بعدين ربط الكارت/الفرع بالتاريخ (074)، بعدين الفرع اللي اسمه مشروع.",
+      error: "مش قادر أقرا ربط الكروت بالمشاريع، فالكروت كلها ظاهرة \"مش مربوطة\" (LH Use والفروع اللي اسمها مشروع لسه في مشاريعها).",
     },
     row: {
       daily: "كل يوم",
@@ -246,9 +246,9 @@ export const PETRO_WALLET_CONS_I18N = {
     totalRow: "Total",
     checkBad: "This table doesn't add up to the total ({total}). Please report it.",
     source: {
-      current: "Projects: current mapping (066), one project per branch.",
-      periods: "Projects: dated mapping (074), by invoice date.",
-      error: "Couldn't read the card → project mapping, so everything shows as \"not mapped\".",
+      current: "Project: the same rule on every page — LH Use = ADM, then the card/branch mapping (066, one project per branch), then a branch that is itself a project.",
+      periods: "Project: the same rule on every page — LH Use = ADM, then the dated card/branch mapping (074), then a branch that is itself a project.",
+      error: "Couldn't read the card → project mapping, so every card shows as \"not mapped\" (LH Use and project-name branches still go to their projects).",
     },
     row: {
       daily: "Per day",
