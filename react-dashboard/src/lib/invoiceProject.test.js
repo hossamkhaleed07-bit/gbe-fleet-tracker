@@ -1,7 +1,7 @@
 // The one project rule (decided 21 Dec, S1–S4): the same invoice gets the same project on
 // Consumption, Cost, Accounting, the wallet workbook and the usage report.
 import { describe, expect, it } from "vitest";
-import { invoiceProject, projectOf, projectResolver, projectText, projectsOf, resolverFor, withProjects } from "./invoiceProject";
+import { invoiceProject, projectOf, projectResolver, projectText, projectsOf, resolverFor, spentByProject, withProjects } from "./invoiceProject";
 import { consumptionModel } from "./petroConsumption";
 import { costTable, costView } from "./petroWalletData";
 import { projectFor } from "./usageReport";
@@ -75,3 +75,47 @@ describe("every page gives the same invoice the same project", () => {
     expect(projectsOf(ALL).map(p => p.project)).toEqual(["FDP", "ADM", "JDL", "MGF", null]);
   });
 });
+
+describe("Spent by project = Consumption by project (one grouping, projectGroups)", () => {
+  const ALL = withProjects([
+    inv("GBE-CRD-35", "DA Use", 100.111), inv("GBE-CRD-35", "LH Use", 25), inv("GBE-CRD-9", "SUP Use", 40),
+    inv("JDL Van", "GBE Vehicle", 60), inv("MGF", "DA Use", 15.5), inv("Management", "SUP Use", 70), inv("G B E-2", "GBE Vehicle", 20),
+    inv("FDP", "DA Use", 9, "2026-11-30"),                                   // outside the window
+  ], MAP);
+  const SVC = [
+    { date: "2026-12-05", project: "FDP", card: "GBE-CRD-35", total: 46.25, voided: false },
+    { date: "2026-12-06", project: "", card: "", total: 11, voided: false },
+    { date: "2026-12-07", project: "LMS", card: "", total: 30, voided: true },   // voided: never counts
+  ];
+  const w = { from: "2026-12-01", to: "2026-12-31", days: 31 };
+  const inWin = ALL.filter(i => i.date >= w.from && i.date <= w.to);
+  const svcWin = SVC.filter(s => !s.voided && s.date >= w.from && s.date <= w.to);
+
+  it("each project's total is the same on both pages, and both totals = the wallet total", () => {
+    const spent = spentByProject(inWin, svcWin, MAP);
+    const m = consumptionModel({ all: ALL, services: SVC, window: w, resolver: MAP });
+    expect(m.byProject.rows.map(r => [r.name, r.total])).toEqual(spent.rows.map(r => [r.project, r.total]));
+    expect(m.notMapped.total).toBe(spent.notPlaced.total);
+    expect(spent.total.total).toBe(m.total);
+    expect(spent.ok).toBe(true);
+    expect(m.check.byProject).toBe(true);
+    expect(spent.rows.find(r => r.project === "FDP")).toMatchObject({ fuel: 100.111, services: 46.25, total: 146.361 });
+  });
+
+  it("when the rule places everything: no not-placed line, no banner, projects total = wallet total", () => {
+    const all = MAP_ALL(ALL);
+    const m = consumptionModel({ all, services: svcWin.filter(s => s.project), window: w, resolver: FULL });
+    expect(m.allMapped).toBe(true);
+    expect(m.notMapped.list).toEqual([]);
+    expect(m.byProject.totals.total).toBe(m.total);
+    const spent = spentByProject(all.filter(i => i.date >= w.from), svcWin.filter(s => s.project), FULL);
+    expect(spent.notPlaced.total).toBe(0);
+    expect(spent.rows.map(r => r.total)).toEqual(m.byProject.rows.map(r => r.total));
+  });
+});
+
+const FULL = projectResolver({ current: [
+  { branch_key: "gbe-crd-35", project: "FDP" }, { branch_key: "gbe-crd-9", project: "LMS" }, { branch_key: "jdl van", project: "JDL" },
+  { branch_key: "management", project: "ADM" }, { branch_key: "g b e-2", project: "ADM" },
+] });
+const MAP_ALL = (list) => withProjects(list.map(({ project, projectHow, ...i }) => i), FULL); // eslint-disable-line no-unused-vars
