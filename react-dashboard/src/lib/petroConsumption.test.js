@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_BASIS, budgetDefaultDays, budgetDays, budgetModel, consumptionModel, consumptionWindow, forecastBasis, projectResolver, rowDaily, savedBasis,
 } from "./petroConsumption";
-import { NOT_MAPPED, NOT_ON_CARD, SHEETS, buildConsumptionWorkbook } from "./petroConsumptionExport";
+import { MONEY2, NOT_MAPPED, NOT_ON_CARD, SAME, SHEETS, buildConsumptionWorkbook } from "./petroConsumptionExport";
 import { periodSummary } from "./petroWallet";
 import { prepareInvoices, prepareServices } from "./petroWalletData";
 import { recalc, sameValue } from "./xlsxRecalc";
@@ -257,62 +257,103 @@ describe("a row's daily chart", () => {
   });
 });
 
-describe("Excel workbook", () => {
-  const w = consumptionWindow("this-month", CTX);
+describe("Excel report: Consumption & Budget", () => {
   const resolver = projectResolver({ current: CURRENT });
-  const model = consumptionModel({ all, services, window: w, resolver });
   const budget = budgetModel({ all, services, resolver, basis: "7d", days: 12, balance: 150, ...CTX });
-  const wb = buildConsumptionWorkbook(ExcelJS, { model, budget, balance: 150, loadedTo: CTX.loadedTo, today: CTX.today }, { by: "test", at: "now" });
+  const build = (b, balance) => buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo: CTX.loadedTo, today: CTX.today }, { by: "test@gbe", at: "2026-12-19 10:00" });
+  const wb = build(budget, 150);
   const calc = recalc(wb);
-  const valueOf = (sheet, label, col = 2) => {
-    const ws = wb.getWorksheet(sheet);
-    for (let r = 7; r <= ws.rowCount; r++) if (ws.getCell(r, 1).value === label) return calc.get(sheet, ws.getCell(r, col).address);
-    throw new Error(`${sheet}: no row ${label}`);
-  };
-  it("four sheets, in order", () => {
+  const S = wb.getWorksheet("Summary");
+  const rowOf = (ws, label, from = 1) => { for (let r = from; r <= ws.rowCount; r++) if (ws.getCell(r, 1).value === label) return r; throw new Error(`${ws.name}: no row ${label}`); };
+  const v = (sheet, addr) => calc.get(sheet, addr);
+  const m = budget.model;
+  const tot = rowOf(S, "Total", 12);
+
+  it("three sheets, in order: Summary, By card, Daily", () => {
     expect(wb.worksheets.map(s => s.name)).toEqual(SHEETS);
+    expect(SHEETS).toEqual(["Summary", "By card", "Daily"]);
   });
+
   it("every formula recalculates to the value cached next to it", () => {
-    expect(calc.formulas.length).toBeGreaterThan(60);
+    expect(calc.formulas.length).toBeGreaterThan(30);
     const bad = calc.formulas.filter(x => !sameValue(x.cached, x.value)).map(x => `${x.sheet}!${x.address} ${x.formula} cached ${x.cached} got ${x.value}`);
     expect(bad).toEqual([]);
   });
-  it("Excel totals equal the page", () => {
-    expect(valueOf("Summary", "Total consumption (window)")).toBeCloseTo(model.total, 3);
-    expect(valueOf("By project", "Projects total", 5)).toBeCloseTo(model.byProject.totals.total, 3);
-    expect(valueOf("By project", NOT_MAPPED, 5)).toBeCloseTo(model.notMapped.total, 3);
-    expect(valueOf("By project", "Wallet total", 5)).toBeCloseTo(model.total, 3);
-    expect(valueOf("By card", "Cards total", 5)).toBeCloseTo(model.byCard.totals.total, 3);
-    expect(valueOf("By card", NOT_ON_CARD, 5)).toBeCloseTo(model.offCard.total, 3);
-    expect(valueOf("By card", "Wallet total", 5)).toBeCloseTo(model.total, 3);
-    expect(valueOf("Summary", "Rate per day (basis)")).toBeCloseTo(budget.rate, 6);
-    expect(valueOf("Summary", "Estimated budget")).toBeCloseTo(budget.budget, 6);
-    expect(valueOf("Summary", "Recharge needed")).toBeCloseTo(budget.recharge, 6);
-    expect(valueOf("Summary", "Not loaded yet")).toBeCloseTo(budget.notLoaded, 6);
-    expect(valueOf("Summary", "Days the balance lasts")).toBeCloseTo(budget.daysLeft, 6);
-    expect(valueOf("Budget", "Total, projects", 5)).toBeCloseTo(budget.budget, 6);
-    expect(valueOf("Budget", "Total, cards", 5)).toBeCloseTo(budget.budget, 6);
-    expect(valueOf("Summary", "Total", 2)).toBeCloseTo(model.total, 3);   // the small table by project
-    expect(valueOf("Summary", "Total", 4)).toBeCloseTo(budget.budget, 6);
+
+  it("Summary = the page: tiles and the table by project", () => {
+    expect(S.getCell("A1").value).toBe("GBE — PetroApp Wallet: Consumption & Budget");
+    expect(v("Summary", "A7")).toBe(150);                                    // current balance
+    expect(v("Summary", "B7")).toBeCloseTo(budget.rate, 6);                  // per day
+    expect(v("Summary", "C7")).toBe(Math.floor(budget.daysLeft));            // days the balance lasts
+    expect(v("Summary", "D7")).toBeCloseTo(budget.budget, 6);                // budget for N days
+    expect(v("Summary", "E7")).toBeCloseTo(budget.recharge, 6);              // recharge needed
+    expect(v("Summary", `B${tot}`)).toBeCloseTo(m.total, 3);
+    expect(v("Summary", `D${tot}`)).toBeCloseTo(budget.budget, 6);
+    expect(v("Summary", `E${tot}`)).toBeCloseTo(1, 9);
+    // one row per project (biggest first), then Not mapped yet: the page's rows and amounts
+    const names = []; for (let r = 12; r < tot; r++) names.push([S.getCell(r, 1).value, v("Summary", `B${r}`)]);
+    expect(names.map(x => x[0])).toEqual([...m.byProject.rows.map(r => r.name), ...(m.notMapped.total ? [NOT_MAPPED] : [])]);
+    m.byProject.rows.forEach((r, k) => expect(names[k][1]).toBeCloseTo(r.total, 3));
+    for (let r = 12; r < tot; r++) expect(v("Summary", `D${r}`)).toBeCloseTo(v("Summary", `C${r}`) * budget.days, 6);
   });
-  it("the checks say OK", () => {
-    for (const l of ["Check: By project wallet total = total consumption", "Check: By card wallet total = total consumption",
-      "Check: Budget sheet, projects = estimated budget", "Check: Budget sheet, cards = estimated budget"]) {
-      expect(valueOf("Summary", l)).toBe("OK ✓");
+
+  it("By card and Daily totals = the Summary (formulas), and they say so", () => {
+    const C = wb.getWorksheet("By card"); const ct = rowOf(C, "Total", 5);
+    expect(v("By card", `C${ct}`)).toBeCloseTo(v("Summary", `B${tot}`), 6);
+    expect(v("By card", `E${ct}`)).toBeCloseTo(v("Summary", `D${tot}`), 6);
+    expect(v("By card", `E${ct + 1}`)).toBe(SAME);
+    expect(C.getCell(`C${ct}`).value.formula).toMatch(/^SUM\(/);
+    expect(C.getCell(`F5`).value.formula).toContain("Summary!");
+    const cards = []; for (let r = 5; r < ct; r++) cards.push(C.getCell(r, 1).value);
+    expect(cards.filter(x => x !== NOT_ON_CARD).every(x => /^GBE-CRD-\d+$/.test(x))).toBe(true);
+    const D = wb.getWorksheet("Daily"); const dt = rowOf(D, "Total", 5); const last = D.getRow(4).cellCount;
+    expect(dt - 5).toBe(budget.basis.days);                                  // one row per day of the basis
+    expect(v("Daily", D.getCell(dt, last).address)).toBeCloseTo(v("Summary", `B${tot}`), 6);
+    expect(v("Daily", D.getCell(dt + 1, last).address)).toBe(SAME);
+    for (let k = 2; k < last; k++) {
+      const name = D.getCell(4, k).value;
+      const row = name === NOT_MAPPED ? m.notMapped : m.byProject.rows.find(r => r.name === name);
+      expect(v("Daily", D.getCell(dt, k).address)).toBeCloseTo(row.total, 3);
     }
   });
-  it("money is shown to 2 decimals; no extra columns", () => {
-    const P = wb.getWorksheet("By project");
-    expect(P.getRow(6).values.filter(Boolean)).toEqual(["Project", "Invoices", "Fuel", "Services", "Total", "Per day", "Share"]);
-    expect(P.getCell("E7").numFmt).toBe("#,##0.00;[Red]-#,##0.00");
-    expect(wb.getWorksheet("Budget").getRow(6).values.filter(Boolean)).toEqual(["Project / card", "Consumption in the basis", "Rate per day", "Days", "Budget"]);
+
+  it("no extra columns; money to 2 decimals; SAR in the headers; print-ready", () => {
+    expect(S.getRow(11).values.filter(Boolean)).toEqual(["Project", "Consumption (SAR)", "Per day (SAR)", "Budget, 12 days (SAR)", "Share"]);
+    expect(wb.getWorksheet("By card").getRow(4).values.filter(Boolean)).toEqual(["Card", "Project", "Consumption (SAR)", "Per day (SAR)", "Budget, 12 days (SAR)", "Share"]);
+    expect(S.getCell("B12").numFmt).toBe(MONEY2);
+    expect(S.getCell(`D${tot}`).numFmt).toBe(MONEY2);
+    for (const ws of wb.worksheets) {
+      expect(ws.pageSetup).toMatchObject({ orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1 });
+      expect(ws.views[0]).toMatchObject({ state: "frozen", showGridLines: false });
+      for (let c = 1; c <= ws.columnCount; c++) expect(ws.getColumn(c).width).toBeGreaterThan(8);
+    }
+    expect(S.pageSetup.fitToHeight).toBe(1);
+    // nothing technical: no ids, keys or hashes anywhere
+    const text = wb.worksheets.flatMap(ws => { const out = []; ws.eachRow(r => r.eachCell(c => { if (typeof c.value === "string") out.push(c.value); })); return out; }).join(" ");
+    expect(text).not.toMatch(/\b(id|key|hash|uuid|branch_key)\b/i);
+    expect(text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
   });
-  it("recharge stays 0 when the balance covers the budget", () => {
+
+  it("recharge is 0 and green when the balance covers it; never negative", () => {
     const rich = budgetModel({ all, services, resolver, basis: "7d", days: 12, balance: 1e6, ...CTX });
-    const wb2 = buildConsumptionWorkbook(ExcelJS, { model, budget: rich, balance: 1e6, loadedTo: CTX.loadedTo, today: CTX.today });
-    const c2 = recalc(wb2);
-    const ws = wb2.getWorksheet("Summary");
-    let r = 7; while (ws.getCell(r, 1).value !== "Recharge needed") r += 1;
-    expect(c2.get("Summary", `B${r}`)).toBe(0);
+    const wb2 = build(rich, 1e6); const c2 = recalc(wb2);
+    expect(c2.get("Summary", "E7")).toBe(0);
+    expect(wb2.getWorksheet("Summary").getCell("E8").value).toBe("Covered by the balance");
+    expect(v("Summary", "E7")).toBeGreaterThanOrEqual(0);
+  });
+
+  it("everything placed: no Not mapped yet row, column or note", () => {
+    const full = projectResolver({ current: [...CURRENT, ...m.notMapped.list.filter(r => r.kind !== "service").map(r => ({ branch: r.name, project: "ADM" }))] });
+    const svc = services.map(s => ({ ...s, project: s.project || "ADM" }));
+    const b2 = budgetModel({ all, services: svc, resolver: full, basis: "7d", days: 12, balance: 150, ...CTX });
+    expect(b2.model.notMapped.total).toBe(0);
+    const wb3 = build(b2, 150); const c3 = recalc(wb3);
+    const S3 = wb3.getWorksheet("Summary"); const t3 = rowOf(S3, "Total", 12);
+    const labels = []; for (let r = 12; r < t3; r++) labels.push(S3.getCell(r, 1).value);
+    expect(labels).not.toContain(NOT_MAPPED);
+    expect(c3.get("Summary", `B${t3}`)).toBeCloseTo(b2.model.total, 3);
+    expect(wb3.getWorksheet("Daily").getRow(4).values).not.toContain(NOT_MAPPED);
+    const notes = []; S3.eachRow(r => { const x = r.getCell(1).value; if (typeof x === "string") notes.push(x); });
+    expect(notes.join(" ")).toContain("Every invoice is placed in a project.");
   });
 });
