@@ -14,7 +14,7 @@
 //   by project: project rows + "not mapped yet" (invoices the shared rule can't place; listed by Branch)
 // The page and the Excel export (petroConsumptionExport.js) both use this model.
 import { addDays, daysBetween } from "./petroWalletData";
-import { branchClass, branchKey, branchLabel, invoiceProject, normBranch, projectResolver } from "./invoiceProject";
+import { branchClass, branchKey, branchLabel, normBranch, projectGroups, projectResolver } from "./invoiceProject";
 
 export const WINDOWS = ["7d", "30d", "this-month", "last-month", "custom"];
 export const DEFAULT_WINDOW = "30d";
@@ -121,19 +121,12 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
     else offSvc.push(s);
   }
   // by project: fuel through the mapping on the invoice date; services by their own project (068)
-  const projects = new Map(); const unmapped = new Map(); const unInv = []; const unSvc = [];
-  for (const i of inv) {
-    const p = invoiceProject(i, resolver).project;   // the shared rule (invoiceProject.js)
-    if (p) { addTo(projects, p.toLowerCase(), p, "project").inv.push(i); continue; }
-    unInv.push(i);
-    addTo(unmapped, branchKey(i.branch), normBranch(i.branch), branchClass(i.branch)).inv.push(i);
-  }
-  for (const s of svc) {
-    const p = String(s.project || "").trim();
-    if (p) { addTo(projects, p.toLowerCase(), p, "project").svc.push(s); continue; }
-    unSvc.push(s);
-    addTo(unmapped, SERVICE_NO_PROJECT, "", "service").svc.push(s);
-  }
+  // the SAME grouping as Spent by project (invoiceProject.js projectGroups)
+  const pg = projectGroups(inv, svc, resolver);
+  const projects = new Map([...pg.groups].map(([k, g]) => [k, { ...g, kind: "project" }]));
+  const unmapped = new Map(); const unInv = pg.notPlaced.inv; const unSvc = pg.notPlaced.svc;
+  for (const i of unInv) addTo(unmapped, branchKey(i.branch), normBranch(i.branch), branchClass(i.branch)).inv.push(i);
+  for (const s of unSvc) addTo(unmapped, SERVICE_NO_PROJECT, "", "service").svc.push(s);
   const byCard = table(cards, w.days, grandC);
   const byProject = table(projects, w.days, grandC);
   const offCard = { ...outside(offInv, offSvc, w.days, grandC), names: [...offNames].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) };
