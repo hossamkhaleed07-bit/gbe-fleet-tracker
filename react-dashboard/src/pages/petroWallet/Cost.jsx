@@ -5,16 +5,19 @@ import { useNavigate, useParams } from "react-router-dom";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtMoney, periodSummary } from "../../lib/petroWallet";
-import { cardPeople, costView, inRange, sumOf } from "../../lib/petroWalletData";
-import { projectText } from "../../lib/invoiceProject";
+import { cardPeople, costView, inRange, servicesView, sumOf } from "../../lib/petroWalletData";
+import { projectText, spentByProject } from "../../lib/invoiceProject";
 import { DetailHead, Empty, InvoiceTable, Person, ProjectCell, exportInvoices, rowLink, useWallet, WaitForInvoices } from "./shared";
 
 export default function PetroWalletCost() {
   const { t } = useLang();
   const navigate = useNavigate();
-  const { all, statement, summary: s, range, link } = useWallet();
+  const { all, statement, summary: s, range, link, services, resolver } = useWallet();
   if (!all) return <WaitForInvoices title={t("petroWallet.pg.cost.title")} />;
-  const v = costView(inRange(all, range.from, range.to));
+  const inv = inRange(all, range.from, range.to);
+  const v = costView(inv);
+  // Spent by project: fuel + services, with the ONE project rule (the Consumption page uses the same function)
+  const bp = spentByProject(inv, servicesView(services || [], range.from, range.to).list, resolver);
   const ps = periodSummary(statement, range.from, range.to, s.invoices_loaded_to);
   const diff = Math.round((v.grand.total - ps.spent) * 100) / 100;
   const otherNames = v.other.branches.map(b => b.branch || t("petroWallet.pg.cost.emptyBranch")).join(" · ");
@@ -36,6 +39,10 @@ export default function PetroWalletCost() {
       ...v.cards.map(r => ({ group: g.card, branch: r.card, ...r, project: pt(r.projects) })),
       ...v.other.branches.map(r => ({ group: g.other, ...r, branch: r.branch || t("petroWallet.pg.cost.emptyBranch"), project: pt(r.projects) })),
       { group: t("petroWallet.pg.cost.grand"), branch: "", ...v.grand },
+      {},
+      ...bp.rows.map(r => ({ group: t("petroWallet.pg.cost.byProject"), branch: r.project, count: r.count, total: r.total, project: r.project })),
+      ...(bp.notPlaced.total ? [{ group: t("petroWallet.pg.cost.byProject"), branch: t("petroWallet.pg.cost.notPlaced"), count: bp.notPlaced.count, total: bp.notPlaced.total }] : []),
+      { group: t("petroWallet.pg.cost.byProjectTotal"), branch: "", count: bp.total.count, total: bp.total.total },
     ];
     downloadXlsx(`${t("petroWallet.pg.cost.fileName")}-${range.from}_${range.to}.xlsx`, "Cost", cols, rows);
   }
@@ -50,6 +57,46 @@ export default function PetroWalletCost() {
           <bdi dir="ltr">{fmtMoney(v.projectTotals.total)} + {fmtMoney(v.cardTotals.total)} + {fmtMoney(v.other.total)} = <b>{fmtMoney(v.grand.total)}</b></bdi>{" "}
           {diff === 0 ? t("petroWallet.pg.cost.checkOk", { spent: fmtMoney(ps.spent) }) : t("petroWallet.pg.cost.checkBad", { spent: fmtMoney(ps.spent), diff: fmtMoney(diff) })}
         </span>
+      </section>
+
+      <section className="pw-card">
+        <header className="pw-card-head"><div><h3>{t("petroWallet.pg.cost.byProject")}</h3><p>{t("petroWallet.pg.cost.byProjectSub")}</p></div></header>
+        {!bp.total.count && !bp.total.serviceCount ? <Empty>{t("petroWallet.pg.cost.noRows")}</Empty> : (
+          <div className="pw-table-wrap">
+            <table className="pw-table pw-by-project">
+              <thead><tr>
+                <th>{t("petroWallet.pg.cost.projectCol")}</th>
+                <th className="num-cell">{t("petroWallet.pg.cost.fuel")}</th>
+                <th className="num-cell">{t("petroWallet.pg.cost.services")}</th>
+                <th className="num-cell">{t("petroWallet.pg.cost.total")}</th>
+              </tr></thead>
+              <tbody>
+                {bp.rows.map(r => (
+                  <tr key={r.key}>
+                    <td><b dir="ltr">{r.project}</b><span className="pw-age">{t("petroWallet.pg.inv.count", { n: r.count + r.serviceCount })}</span></td>
+                    <td className="num-cell">{fmtMoney(r.fuel)}</td>
+                    <td className="num-cell">{fmtMoney(r.services)}</td>
+                    <td className="num-cell"><b>{fmtMoney(r.total)}</b></td>
+                  </tr>
+                ))}
+                {bp.notPlaced.total !== 0 && (
+                  <tr>
+                    <td><span className="pw-orange">{t("petroWallet.pg.cost.notPlaced")}</span><span className="pw-age">{t("petroWallet.pg.inv.count", { n: bp.notPlaced.count + bp.notPlaced.serviceCount })}</span></td>
+                    <td className="num-cell">{fmtMoney(bp.notPlaced.fuel)}</td>
+                    <td className="num-cell">{fmtMoney(bp.notPlaced.services)}</td>
+                    <td className="num-cell pw-orange"><b>{fmtMoney(bp.notPlaced.total)}</b></td>
+                  </tr>
+                )}
+              </tbody>
+              <tfoot><tr>
+                <td>{t("petroWallet.pg.cost.byProjectTotal")}</td>
+                <td className="num-cell">{fmtMoney(bp.total.fuel)}</td>
+                <td className="num-cell">{fmtMoney(bp.total.services)}</td>
+                <td className="num-cell">{fmtMoney(bp.total.total)}{Math.round(bp.total.total * 100) === Math.round(ps.spent * 100) ? " ✓" : ""}</td>
+              </tr></tfoot>
+            </table>
+          </div>
+        )}
       </section>
 
       <section className="pw-card">

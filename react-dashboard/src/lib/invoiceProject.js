@@ -89,3 +89,37 @@ export function projectText(list, notPlaced) {
   const out = list.some(p => !p.project) ? [...names, notPlaced] : names;
   return out.join(" · ");
 }
+
+// THE grouping by project, used by Spent (Cost page "Spent by project" + its Excel) and by
+// Consumption (page, budget and its Excel): fuel invoices by the rule above, service invoices
+// (068, not voided, already in range) by their own project.  Same input -> same groups, so a
+// project's total is the same on both pages for the same dates.
+//   -> { groups: Map(key -> { key, name, inv, svc }), notPlaced: { inv, svc } }
+export function projectGroups(invoices = [], services = [], resolver = null) {
+  const groups = new Map(); const notPlaced = { inv: [], svc: [] };
+  const add = (name) => {
+    const key = name.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { key, name, inv: [], svc: [] });
+    return groups.get(key);
+  };
+  for (const i of invoices) { const p = projectOf(i, resolver); if (p) add(p).inv.push(i); else notPlaced.inv.push(i); }
+  for (const s of services) { const p = String(s.project || "").trim(); if (p) add(p).svc.push(s); else notPlaced.svc.push(s); }
+  return { groups, notPlaced };
+}
+
+// Spent by project: one row per project (fuel + services), biggest first, the "not mapped yet"
+// line, and the total (= Spent for the same invoices and services).  Amounts exact to 0.001.
+export function spentByProject(invoices = [], services = [], resolver = null) {
+  const c = (v) => Math.round(Number(v || 0) * 1000);
+  const sumsOf = (inv, svc) => {
+    const fuel = inv.reduce((n, i) => n + c(i.cost), 0); const sv = svc.reduce((n, s) => n + c(s.total), 0);
+    return { count: inv.length, serviceCount: svc.length, fuel: fuel / 1000, services: sv / 1000, total: (fuel + sv) / 1000 };
+  };
+  const { groups, notPlaced } = projectGroups(invoices, services, resolver);
+  const rows = [...groups.values()].map(g => ({ key: g.key, project: g.name, ...sumsOf(g.inv, g.svc) }))
+    .sort((a, b) => b.total - a.total || a.project.localeCompare(b.project, "en"));
+  const out = sumsOf(notPlaced.inv, notPlaced.svc);
+  const total = sumsOf(invoices, services);
+  const placed = rows.reduce((n, r) => n + c(r.total), 0);
+  return { rows, notPlaced: out, total, ok: placed + c(out.total) === c(total.total) };
+}
