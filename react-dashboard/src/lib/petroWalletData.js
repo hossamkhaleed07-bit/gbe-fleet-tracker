@@ -58,6 +58,11 @@ export async function loadProjectMapping() {
   return c.error ? { error: c.error } : { current: c.data || [] };
 }
 
+// The mapping screen (066): every Branch value seen on the invoices with its project, and
+// the admin-only save (logged; an empty project unmaps the branch).
+export const loadBranchMapping = () => sb.rpc("petroapp_branch_mapping", { p_provider: PROVIDER });
+export const setBranchProject = (branch, project) => sb.rpc("petroapp_set_branch_project", { p_branch: branch ?? "", p_project: project ?? "" });
+
 export const loadSettlementSheetInvoices = () => fetchAll((opts) => sb.from("fuel_invoice_records").select(SHEET_COLUMNS, opts)
   .eq("data_source", PROVIDER).order("id"));
 
