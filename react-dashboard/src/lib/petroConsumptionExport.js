@@ -1,263 +1,270 @@
-// PetroApp Wallet consumption workbook: what the Consumption page shows, short (decided 21 Dec).
-//   1 Summary     window, rate basis, balance, consumption, per day, days the balance lasts,
-//                 budget days, estimated budget, recharge needed, checks; a small table by project.
-//   2 By project  project rows, Projects total, Not mapped yet, Wallet total
-//   3 By card     GBE-CRD-n rows, Cards total, Not on a card, Wallet total
-//   4 Budget      per project and per card: consumption in the basis, rate per day, days, budget
-// Consumption amounts are numbers (the page's sums, kept to the invoices' 3 decimals so totals
-// add up exactly; shown to 2); everything else is a formula over them, with the page's value
-// cached.  Every sheet's total is checked on the Summary.  English, left to right (#25).
-import { OK, f, newSheet } from "./petroWalletExport";
+// PetroApp Wallet: Consumption & Budget report (Excel), a management report that looks like the
+// page (decided 21 Dec).  Built from the page's budget model, so every number is the page's.
+//   1 Summary   one A4 landscape page: header (rate basis, budget days, export), five KPI tiles
+//               (balance, per day, days it lasts, budget, recharge needed), one table by project
+//               (consumption, per day, budget, share; fuel + services), a services line, notes.
+//   2 By card   Card | Project | Consumption | Per day | Budget | Share; total = Summary.
+//   3 Daily     Date | one column per project | Total; total = Summary.
+// Consumption amounts are numbers (the page's sums, kept to 3 decimals so totals add up exactly,
+// shown to 2); per day, budget, shares, tiles and totals are formulas, with the page's value
+// cached.  Sheets 2–3 point at the Summary and check their total against it.  Projects come from
+// the shared rule (invoiceProject.js).  English, left to right, like the other exports (#25).
+import { branchClass, projectsOf, projectText } from "./invoiceProject";
+import { addDays } from "./petroWalletData";
 
-export const consumptionFileName = (from, to) => `GBE_PetroApp_Consumption_${from}_to_${to}.xlsx`;
-export const EMPTY_BRANCH = "(empty branch)";
-export const SERVICES_NO_PROJECT = "(services without project)";
+export const consumptionFileName = (from, to) => `GBE_PetroApp_Consumption_Budget_${from}_to_${to}.xlsx`;
+export const SHEETS = ["Summary", "By card", "Daily"];
 export const NOT_MAPPED = "Not mapped yet";
 export const NOT_ON_CARD = "Not on a card";
 export const MONEY2 = "#,##0.00;[Red]-#,##0.00";
-export const SHEETS = ["Summary", "By project", "By card", "Budget"];
-const GREEN_FILL = "FFE8F1EC";
-const ORANGE = "FFB45309";
-const BLUE = "FF1F4FB4";
-
-const WINDOW_LABEL = { "7d": "Last 7 days", "30d": "Last 30 days", "this-month": "This month", "last-month": "Last month", custom: "Custom" };
 export const BASIS_LABEL = { "7d": "Last 7 days", "30d": "Last 30 days" };
+export const SAME = "= Summary ✓";
+
+// the page's colours (wallet.css)
+const C = {
+  green: "FF1F4D3D", white: "FFFFFFFF", ink: "FF1F2937", muted: "FF6B7280", line: "FFD9DEE3", totalFill: "FFE8F1EC",
+  blueBg: "FFE9EDFC", blueInk: "FF3854C9", okBg: "FFE3F7EA", okInk: "FF15803D", badBg: "FFFDE3E3", badInk: "FFDC2626",
+  orangeInk: "FFB45309",
+};
+const fill = (argb) => ({ type: "pattern", pattern: "solid", fgColor: { argb } });
 const r3 = (n) => Math.round(Number(n || 0) * 1000) / 1000;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+export const fmtDay = (s) => (s ? `${Number(s.slice(8, 10))} ${MONTHS[Number(s.slice(5, 7)) - 1]} ${s.slice(0, 4)}` : "—");
+const fmtRange = (a, b) => `${fmtDay(a)} – ${fmtDay(b)}`;
+const money = (n) => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const f = (formula, result) => ({ formula, result });
 const toD = (s) => new Date(`${s}T00:00:00Z`);
-// a date as Excel stores it (days since 30 Dec 1899): the cached result of a date formula
-const serial = (s) => (toD(s).getTime() - Date.UTC(1899, 11, 30)) / 86400000;
-const unmappedLabel = (r) => (r.kind === "service" ? SERVICES_NO_PROJECT : r.name || EMPTY_BRANCH);
-const check2 = (a, b) => `IF(ROUND(${a}-${b},2)=0,"${OK}","Off by "&TEXT(${a}-${b},"#,##0.000"))`;
-const q = (s) => `"${String(s).replace(/"/g, '""')}"`;
-const amount = (r) => r3(r.fuel) + r3(r.services);
+const basisText = (k) => BASIS_LABEL[k] || k;
 
-// The Summary's rows, in order ("_" = an empty row).  The other sheets point at them, so their
-// row numbers are fixed before anything is written.
-const SUMMARY = [
-  "window", "from", "to", "days", "_",
-  "basis", "bfrom", "bto", "bdays", "_",
-  "balance", "loaded", "today", "_",
-  "total", "avg", "notMapped", "rate", "lasts", "runsOut", "_",
-  "bdaysN", "budget", "nlDays", "notLoaded", "recharge", "_",
-  "chkProject", "chkCard", "chkBudgetP", "chkBudgetC", "_",
-];
+function sheet(wb, name, widths, freezeRows) {
+  const ws = wb.addWorksheet(name, {
+    views: [{ state: "frozen", ySplit: freezeRows, showGridLines: false, zoomScale: 100 }],
+    pageSetup: {
+      paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: name === "Summary" ? 1 : 0,
+      horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 },
+      ...(name === "Summary" ? {} : { printTitlesRow: "4:4" }),   // the header row on every printed page
+    },
+  });
+  widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+  ws.headerFooter = { oddFooter: "&L&8GBE Logistics — PetroApp Wallet&R&8Page &P of &N" };
+  return ws;
+}
+const col = (n) => String.fromCharCode(64 + n);
+// the dark green title bar across the sheet
+function titleBar(ws, text, cols) {
+  ws.mergeCells(1, 1, 1, cols);
+  const c = ws.getCell(1, 1);
+  c.value = text; c.font = { bold: true, size: 15, color: { argb: C.white } }; c.fill = fill(C.green);
+  c.alignment = { vertical: "middle", indent: 1 };
+  ws.getRow(1).height = 32;
+}
+// a table header row (dark green, white)
+function headRow(ws, row, heads, left = 1) {
+  heads.forEach((h, i) => {
+    const c = ws.getCell(row, i + 1);
+    c.value = h; c.font = { bold: true, size: 10, color: { argb: C.white } }; c.fill = fill(C.green);
+    c.alignment = { vertical: "middle", horizontal: i < left ? "left" : "right", wrapText: true, indent: i === 0 ? 1 : 0 };
+  });
+  ws.getRow(row).height = 30;
+}
+function bodyCell(c, { num = false, pct = false, bold = false, color = C.ink, indent = 0 } = {}) {
+  c.font = { size: 10, bold, color: { argb: color } };
+  c.alignment = { vertical: "middle", horizontal: num || pct ? "right" : "left", indent };
+  if (num) c.numFmt = MONEY2;
+  if (pct) c.numFmt = "0.0%";
+  c.border = { bottom: { style: "hair", color: { argb: C.line } } };
+}
+function totalRow(ws, row, n) {
+  for (let i = 1; i <= n; i++) {
+    const c = ws.getCell(row, i);
+    c.font = { ...(c.font || {}), size: 10, bold: true, color: { argb: C.ink } }; c.fill = fill(C.totalFill);
+    c.border = { top: { style: "thin", color: { argb: C.green } }, bottom: { style: "thin", color: { argb: C.green } } };
+  }
+  ws.getRow(row).height = 22;
+}
+function note(ws, row, text, n, { color = C.muted, size = 9 } = {}) {
+  ws.mergeCells(row, 1, row, n);
+  const c = ws.getCell(row, 1);
+  c.value = text; c.font = { size, color: { argb: color } }; c.alignment = { wrapText: true, vertical: "top", indent: 1 };
+}
+function sumCells(ws, row, list) {
+  for (const [n, v, fmt] of list) { const c = ws.getCell(row, n); c.value = v; c.numFmt = fmt; c.alignment = { horizontal: "right", vertical: "middle" }; }
+}
 
-export function buildConsumptionWorkbook(ExcelJS, { model, budget: b, balance, loadedTo, today }, { by = "", at = "" } = {}) {
-  const w = model.window;
+// one amount per day of from..to for a set of model rows (their invoices + services)
+function perDay(rows, days) {
+  const by = new Map();
+  for (const r of rows) {
+    for (const i of r.invoices || []) by.set(i.date, (by.get(i.date) || 0) + Math.round(Number(i.cost || 0) * 1000));
+    for (const s of r.serviceList || []) by.set(s.date, (by.get(s.date) || 0) + Math.round(Number(s.total || 0) * 1000));
+  }
+  return days.map(d => (by.get(d) || 0) / 1000);
+}
+
+// input: the Consumption page's { budget (budgetModel), balance, loadedTo, today }; opts: { by, at }
+export function buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo, today }, { by = "", at = "" } = {}) {
+  const m = b.model; const fc = b.basis;
   const wb = new ExcelJS.Workbook();
   wb.creator = "GBE Logistics"; wb.created = new Date();
-  const meta = { from: w.from, to: w.to, by, at };
+  const N = 5;
+  const ws = sheet(wb, "Summary", [30, 21, 21, 23, 21], 4);
+  const S = "Summary";
 
-  const S = newSheet(wb, "Summary", "Consumption and estimated budget — click a value to see its formula", meta, [
-    { key: "item", header: "Item", width: 42 }, { key: "value", header: "Value", width: 18 },
-    { key: "c", header: "How it's calculated", width: 16 }, { key: "d", header: "", width: 16 }, { key: "e", header: "", width: 34 },
-  ]);
-  const P = newSheet(wb, "By project", "Consumption by project (window)", meta, rateCols("Project"));
-  const C = newSheet(wb, "By card", "Consumption by card, GBE-CRD-n only (window)", meta, rateCols("Card"));
-  const B = newSheet(wb, "Budget", "Estimated budget: rate per day × days", meta, [
-    { key: "name", header: "Project / card", width: 30 }, { key: "basis", header: "Consumption in the basis", width: 16 },
-    { key: "rate", header: "Rate per day", width: 14 }, { key: "days", header: "Days", width: 8 }, { key: "budget", header: "Budget", width: 16 },
-  ]);
-  for (const sh of [P, C, B]) moneyHeads(sh);
-
-  const rowOf = Object.fromEntries(SUMMARY.map((k, i) => [k, 7 + i]).filter(([k]) => k !== "_"));
-  const V = (k) => `${S.ref}!$B$${rowOf[k]}`;
-  const winTotal = amount(model);
-
-  // ---- By project / By card
-  const rateSheet = (sh, rows, out, outLabel, totalLabel) => {
-    const line = (name, r, style) => {
-      const at2 = sh.row + 1;
-      const tot = amount(r);
-      add(sh, {
-        name, count: r.count + r.serviceCount, fuel: r3(r.fuel), services: r3(r.services),
-        total: f(`${sh.col("fuel")}${at2}+${sh.col("services")}${at2}`, tot),
-        avg: f(`IF(${V("days")}>0,${sh.col("total")}${at2}/${V("days")},0)`, w.days ? tot / w.days : 0),
-        share: f(`IF(${V("total")}<>0,${sh.col("total")}${at2}/${V("total")},0)`, winTotal ? tot / winTotal : 0),
-      }, style);
-      return at2;
-    };
-    const first = sh.row + 1;
-    for (const r of rows) line(r.name, r);
-    const last = sh.row;
-    const sumRow = (label, fromRow, toRow, style) => {
-      const at2 = sh.row + 1;
-      const pick = (k) => rows.concat(fromRow === "wallet" ? [out] : []);
-      const cached = (k) => pick(k).reduce((x, r) => x + (k === "count" ? r.count + r.serviceCount : r3(r[k])), 0);
-      const sumF = (k) => (fromRow === "wallet" ? `${sh.col(k)}${toRow.t}+${sh.col(k)}${toRow.o}` : last >= first ? `SUM(${sh.col(k)}${first}:${sh.col(k)}${last})` : "0");
-      const tot = cached("fuel") + cached("services");
-      add(sh, {
-        name: label, count: f(sumF("count"), cached("count")), fuel: f(sumF("fuel"), cached("fuel")), services: f(sumF("services"), cached("services")),
-        total: f(sumF("total"), tot), avg: f(`IF(${V("days")}>0,${sh.col("total")}${at2}/${V("days")},0)`, w.days ? tot / w.days : 0),
-        share: f(`IF(${V("total")}<>0,${sh.col("total")}${at2}/${V("total")},0)`, winTotal ? tot / winTotal : 0),
-      }, style);
-      return at2;
-    };
-    const t = sumRow(totalLabel, null, null, { bold: true });
-    const o = line(outLabel, out);
-    sh.ws.getRow(o).font = { color: { argb: ORANGE } };
-    const wRow = sumRow("Wallet total", "wallet", { t, o }, { bold: true, fill: GREEN_FILL });
-    return { first, last, wallet: `${sh.ref}!$${sh.col("total")}$${wRow}`, out: `${sh.ref}!$${sh.col("total")}$${o}` };
+  // ---- header
+  titleBar(ws, "GBE — PetroApp Wallet: Consumption & Budget", N);
+  const pair = (row, l1, v1, l2, v2) => {
+    const a = ws.getCell(row, 1); a.value = l1; a.font = { size: 9, color: { argb: C.muted } }; a.alignment = { indent: 1, vertical: "middle" };
+    ws.mergeCells(row, 2, row, 3);
+    const b2 = ws.getCell(row, 2); b2.value = v1; b2.font = { size: 10, bold: true, color: { argb: C.ink } }; b2.alignment = { vertical: "middle" };
+    const d = ws.getCell(row, 4); d.value = l2; d.font = { size: 9, color: { argb: C.muted } }; d.alignment = { horizontal: "right", vertical: "middle" };
+    const e = ws.getCell(row, 5); e.value = v2; e.font = { size: 10, bold: true, color: { argb: C.ink } }; e.alignment = { horizontal: "right", vertical: "middle" }; e.numFmt = "0";
+    ws.getRow(row).height = 18;
   };
-  const pRef = rateSheet(P, model.byProject.rows, model.notMapped, NOT_MAPPED, "Projects total");
-  if (model.notMapped.list.length) {
-    P.add({});
-    P.note(`${NOT_MAPPED} — map these to a project (PetroApp Wallet → Consumption → Map them):`);
-    for (const r of model.notMapped.list) add(P, { name: unmappedLabel(r), count: r.count + r.serviceCount, total: r3(r.total) });
-  }
-  const cRef = rateSheet(C, model.byCard.rows, model.offCard, NOT_ON_CARD, "Cards total");
-  if (model.offCard.names.length || model.offCard.serviceCount) {
-    C.add({});
-    const parts = model.offCard.names.map(x => x || EMPTY_BRANCH).concat(model.offCard.serviceCount ? ["services without a card"] : []);
-    C.note(`${NOT_ON_CARD}: ${parts.join(", ")} — counted in By project.`);
-  }
+  pair(2, "Rate basis", `${basisText(fc.key)} · ${fmtRange(fc.from, fc.to)}`, "Basis days", fc.days);
+  pair(3, "Budget", b.days ? fmtRange(b.from, b.to) : "—", "Budget days", b.days);
+  pair(4, "Exported", `${at || fmtDay(today)}${by ? ` · by ${by}` : ""}`, "Not loaded yet (days)", b.notLoadedDays);
+  const BASIS_DAYS = `${S}!$E$2`; const BUDGET_DAYS = `${S}!$E$3`;
 
-  // ---- Budget
-  const bdays = V("bdays"); const nDays = V("bdaysN");
-  const perDay = (x) => (b.basis.days ? x / b.basis.days : 0);
-  const block = (title, rows, out, outLabel) => {
-    const r0 = B.add({ name: title });
-    B.ws.getRow(r0).font = { bold: true, color: { argb: BLUE } };
-    const first = B.row + 1;
-    const line = (name, total) => {
-      const at2 = B.row + 1;
-      add(B, {
-        name, basis: r3(total),
-        rate: f(`IF(${bdays}>0,${B.col("basis")}${at2}/${bdays},0)`, perDay(r3(total))),
-        days: f(nDays, b.days), budget: f(`${B.col("rate")}${at2}*${B.col("days")}${at2}`, perDay(r3(total)) * b.days),
+  // ---- the table's rows first: the tiles point at its total
+  const T0 = 10; // section title; T0+1 = header
+  const rows = m.byProject.rows.map(r => ({ name: r.name, total: r3(r.fuel) + r3(r.services) }));
+  if (m.notMapped.total) rows.push({ name: NOT_MAPPED, total: r3(m.notMapped.fuel) + r3(m.notMapped.services), out: true });
+  const first = T0 + 2; const last = first + rows.length - 1; const TOT = last + 1;
+  const grand = rows.reduce((n, r) => n + r.total, 0);
+  const rate = fc.days ? grand / fc.days : 0;
+
+  // ---- KPI tiles (rows 6–8), like the page's
+  const tile = (n, label, value, fmt, sub, tone = "blue") => {
+    const bg = tone === "ok" ? C.okBg : tone === "bad" ? C.badBg : C.blueBg;
+    const ink = tone === "ok" ? C.okInk : tone === "bad" ? C.badInk : C.blueInk;
+    const edge = { style: "medium", color: { argb: C.white } };
+    [[6, label, { size: 9, color: { argb: ink } }], [7, value, { size: 18, bold: true, color: { argb: tone === "blue" ? C.ink : ink } }], [8, sub, { size: 9, color: { argb: C.muted } }]]
+      .forEach(([r, v, font]) => {
+        const c = ws.getCell(r, n);
+        c.value = v; c.font = font; c.fill = fill(bg);
+        c.alignment = { vertical: r === 7 ? "middle" : r === 6 ? "bottom" : "top", indent: 1, wrapText: r !== 7 };
+        c.border = { left: edge, right: edge, ...(r === 6 ? { top: edge } : {}), ...(r === 8 ? { bottom: edge } : {}) };
+        if (r === 7 && fmt) c.numFmt = fmt;
       });
-      return at2;
-    };
-    for (const r of rows) line(r.name, r.total);
-    const o = line(outLabel, out.total);
-    B.ws.getRow(o).font = { color: { argb: ORANGE } };
-    const tot = [...rows, out].reduce((x, r) => x + r3(r.total), 0);
-    const sum = (k) => `SUM(${B.col(k)}${first}:${B.col(k)}${o})`;
-    const tRow = add(B, { name: `Total, ${title.toLowerCase()}`, basis: f(sum("basis"), tot), rate: f(sum("rate"), perDay(tot)), days: f(nDays, b.days), budget: f(sum("budget"), perDay(tot) * b.days) },
-      { bold: true, fill: GREEN_FILL });
-    B.add({});
-    return { first, last: o - 1, out: o, basis: `${B.ref}!$${B.col("basis")}$${tRow}`, budget: `${B.ref}!$${B.col("budget")}$${tRow}`, tot };
   };
-  const bp = block("Projects", b.projects, b.notMapped, NOT_MAPPED);
-  const bc = block("Cards", b.cards, b.offCard, NOT_ON_CARD);
-
-  // ---- Summary (cached values from the same numbers the formulas read)
-  const rate = perDay(bp.tot);
   const bal = Number(balance) || 0;
-  const lasts = rate > 0 ? Math.max(bal, 0) / rate : 0;
-  const budget = rate * b.days;
-  const notLoaded = rate * b.notLoadedDays;
+  const lastsDays = rate > 0 && bal > 0 ? Math.floor(bal / rate) : 0;
+  const budget = rate * b.days; const notLoaded = rate * b.notLoadedDays;
   const recharge = Math.max(0, budget + notLoaded - bal);
-  const put = (key, item, value, how, fmt, style) => {
-    while (S.row + 1 < rowOf[key]) S.add({});
-    const r = S.add({ item, c: how });
-    const cell = S.ws.getCell(`B${r}`);
-    cell.value = value;
-    if (fmt) cell.numFmt = fmt;
-    cell.alignment = { horizontal: "right" };
-    if (style === "input") cell.font = { color: { argb: BLUE } };
-    if (style === "bold") S.ws.getRow(r).font = { bold: true };
-    S.ws.getCell(`C${r}`).font = { italic: true, color: { argb: "FF555555" } };
-    return r;
-  };
-  put("window", "Window", WINDOW_LABEL[w.key] || w.key, w.cut ? `Starts on the wallet's opening date (asked: ${w.asked})` : "");
-  put("from", "Window from", toD(w.from), "", "yyyy-mm-dd", "input");
-  put("to", "Window to", toD(w.to), w.partial ? `Invoices are loaded to ${loadedTo}` : "", "yyyy-mm-dd", "input");
-  put("days", "Days in the window", f(`${V("to")}-${V("from")}+1`, w.days), "To − from + 1", "#,##0");
-  put("basis", "Rate basis", BASIS_LABEL[b.basis.key] || b.basis.key, "Ends on the last day invoices are loaded to");
-  put("bfrom", "Basis from", toD(b.basis.from), "", "yyyy-mm-dd", "input");
-  put("bto", "Basis to", toD(b.basis.to), "", "yyyy-mm-dd", "input");
-  put("bdays", "Days in the basis", f(`${V("bto")}-${V("bfrom")}+1`, b.basis.days), "To − from + 1", "#,##0");
-  put("balance", "Current balance", r3(bal), "From the wallet when exported", MONEY2, "input");
-  put("loaded", "Invoices loaded to", loadedTo ? toD(loadedTo) : null, "", "yyyy-mm-dd", "input");
-  put("today", "Today", toD(today), "", "yyyy-mm-dd", "input");
-  put("total", "Total consumption (window)", winTotal, "Fuel + services = the wallet's spent for these days", MONEY2, "bold");
-  put("avg", "Average per day (window)", f(`IF(${V("days")}>0,${V("total")}/${V("days")},0)`, w.days ? winTotal / w.days : 0), "Total consumption ÷ days in the window", MONEY2);
-  put("notMapped", "Not mapped to a project (window)", f(pRef.out, amount(model.notMapped)), "In no project until mapped (By project sheet)", MONEY2);
-  put("rate", "Rate per day (basis)", f(`IF(${V("bdays")}>0,${bp.basis}/${V("bdays")},0)`, rate), "Consumption in the basis (Budget sheet) ÷ days in the basis", MONEY2, "bold");
-  put("lasts", "Days the balance lasts", f(`IF(${V("rate")}>0,IF(${V("balance")}>0,${V("balance")},0)/${V("rate")},0)`, lasts), "Balance ÷ rate per day", "#,##0.0");
-  if (loadedTo && b.runsOut) {
-    put("runsOut", "Balance runs out around", f(`${V("loaded")}+ROUND(${V("lasts")}-0.5,0)`, serial(b.runsOut)), "Invoices loaded to + whole days the balance lasts", "yyyy-mm-dd");
-  }
-  put("bdaysN", "Budget days", b.days, b.days ? `Default: the rest of the month after today (${b.from} – ${b.to})` : "", "#,##0", "input");
-  put("budget", "Estimated budget", f(`${V("rate")}*${V("bdaysN")}`, budget), "Rate per day × budget days", MONEY2, "bold");
-  put("nlDays", "Days not loaded yet", f(`IF(${V("today")}-${V("loaded")}>0,${V("today")}-${V("loaded")},0)`, b.notLoadedDays), "Today − invoices loaded to: spent, not in the balance yet", "#,##0");
-  put("notLoaded", "Not loaded yet", f(`${V("rate")}*${V("nlDays")}`, notLoaded), "Rate per day × days not loaded yet", MONEY2);
-  const raw = `${V("budget")}+${V("notLoaded")}-${V("balance")}`;
-  put("recharge", "Recharge needed", f(`IF(${raw}>0,${raw},0)`, recharge), "Budget + not loaded yet − balance; 0 if the balance covers it", MONEY2, "bold");
-  const chk = (key, label, a, bRef) => { const r = put(key, label, null, "Must say OK"); S.check("value", r, check2(a, bRef), OK); };
-  chk("chkProject", "Check: By project wallet total = total consumption", pRef.wallet, V("total"));
-  chk("chkCard", "Check: By card wallet total = total consumption", cRef.wallet, V("total"));
-  chk("chkBudgetP", "Check: Budget sheet, projects = estimated budget", bp.budget, V("budget"));
-  chk("chkBudgetC", "Check: Budget sheet, cards = estimated budget", bc.budget, V("budget"));
+  tile(1, "Current balance (SAR)", bal, MONEY2, `Invoices loaded up to ${fmtDay(loadedTo)}`);
+  tile(2, "Average per day (SAR)", f(`IF(${BASIS_DAYS}>0,$B$${TOT}/${BASIS_DAYS},0)`, rate), MONEY2, `${basisText(fc.key)} ÷ ${fc.days} days`);
+  tile(3, "Days the balance lasts", f("IF(AND($B$7>0,$A$7>0),ROUND($A$7/$B$7-0.5,0),0)", lastsDays), "#,##0",
+    b.runsOut ? `Runs out ${fmtDay(b.runsOut)}` : "No consumption in the basis");
+  tile(4, `Budget, ${b.days} days (SAR)`, f(`$D$${TOT}`, budget), MONEY2, `Per day × ${b.days} days`);
+  tile(5, "Recharge needed (SAR)", f("IF($D$7+$B$7*$E$4-$A$7>0,$D$7+$B$7*$E$4-$A$7,0)", recharge), MONEY2,
+    recharge === 0 ? "Covered by the balance" : `Budget${b.notLoadedDays ? " + not loaded yet" : ""} − balance`, recharge === 0 ? "ok" : "bad");
+  ws.getRow(5).height = 8; ws.getRow(6).height = 22; ws.getRow(7).height = 34; ws.getRow(8).height = 30; ws.getRow(9).height = 10;
 
-  // small table by project: consumption (window), per day, budget, share
-  while (S.row + 1 < rowOf.chkBudgetC + 2) S.add({});
-  const hRow = S.add({ item: "By project", value: "Consumption", c: "Per day", d: "Budget", e: "Share" });
-  ["A", "B", "C", "D", "E"].forEach(col => {
-    const c = S.ws.getCell(`${col}${hRow}`);
-    c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E7B45" } };
-    c.alignment = { horizontal: col === "A" ? "left" : "right" };
+  // ---- table by project
+  const title = ws.getCell(T0, 1);
+  title.value = `Consumption and budget by project — ${basisText(fc.key).toLowerCase()}, fuel + services`;
+  title.font = { bold: true, size: 11, color: { argb: C.green } };
+  ws.getRow(T0).height = 22;
+  headRow(ws, T0 + 1, ["Project", "Consumption (SAR)", "Per day (SAR)", `Budget, ${b.days} days (SAR)`, "Share"]);
+  rows.forEach((r, k) => {
+    const row = first + k; const color = r.out ? C.orangeInk : C.ink; const pd = fc.days ? r.total / fc.days : 0;
+    const a = ws.getCell(row, 1); a.value = r.name; bodyCell(a, { bold: !r.out, color, indent: 1 });
+    const bC = ws.getCell(row, 2); bC.value = r.total; bodyCell(bC, { num: true, color });
+    const c = ws.getCell(row, 3); c.value = f(`IF(${BASIS_DAYS}>0,B${row}/${BASIS_DAYS},0)`, pd); bodyCell(c, { num: true, color });
+    const d = ws.getCell(row, 4); d.value = f(`C${row}*${BUDGET_DAYS}`, pd * b.days); bodyCell(d, { num: true, color });
+    const e = ws.getCell(row, 5); e.value = f(`IF($B$${TOT}<>0,B${row}/$B$${TOT},0)`, grand ? r.total / grand : 0); bodyCell(e, { pct: true, color });
+    ws.getRow(row).height = 20;
   });
-  const pRange = (k) => `${P.ref}!$${P.col(k)}$${pRef.first}:$${P.col(k)}$${Math.max(pRef.last, pRef.first)}`;
-  const bRange = (k) => `${B.ref}!$${B.col(k)}$${bp.first}:$${B.col(k)}$${Math.max(bp.last, bp.first)}`;
-  const consOf = new Map(model.byProject.rows.map(r => [r.name, amount(r)]));
-  const budOf = new Map(b.projects.map(r => [r.name, perDay(r3(r.total)) * b.days]));
-  const names = [...new Set([...model.byProject.rows.map(r => r.name), ...b.projects.map(r => r.name)])];
-  const sFirst = S.row + 1;
-  const set = (col, r, v, fmt) => { const c = S.ws.getCell(`${col}${r}`); c.value = v; c.numFmt = fmt; };
-  const smallRow = (name, consF, cons, budF, bud) => {
-    const r = S.add({ item: name });
-    set("B", r, f(consF, cons), MONEY2);
-    set("C", r, f(`IF(${V("days")}>0,B${r}/${V("days")},0)`, w.days ? cons / w.days : 0), MONEY2);
-    set("D", r, f(budF, bud), MONEY2);
-    set("E", r, f(`IF(${V("total")}<>0,B${r}/${V("total")},0)`, winTotal ? cons / winTotal : 0), "0.0%");
-    return r;
+  const sum = (L, v) => f(rows.length ? `SUM(${L}${first}:${L}${last})` : "0", v);
+  ws.getCell(TOT, 1).value = "Total"; ws.getCell(TOT, 1).alignment = { indent: 1, vertical: "middle" };
+  sumCells(ws, TOT, [[2, sum("B", grand), MONEY2], [3, sum("C", rate), MONEY2], [4, sum("D", budget), MONEY2],
+    [5, f(`IF($B$${TOT}<>0,B${TOT}/$B$${TOT},0)`, grand ? 1 : 0), "0.0%"]]);
+  totalRow(ws, TOT, N);
+
+  let r = TOT + 1;
+  if (m.services > 0) { note(ws, r, `Includes services (oil changes and other services, by their own project): ${money(m.services)} SAR.`, N); r += 1; }
+  r += 1;
+  const notes = [
+    `Rate = consumption in the ${basisText(fc.key).toLowerCase()} (${fmtRange(fc.from, fc.to)}) ÷ ${fc.days} days, fuel and services; voided service invoices are excluded.`,
+    m.notMapped.total ? `${money(m.notMapped.total)} SAR is not mapped to a project yet (PetroApp Wallet › Consumption › Map them).` : "Every invoice is placed in a project.",
+    b.notLoadedDays ? `Invoices are loaded up to ${fmtDay(loadedTo)}: the ${b.notLoadedDays} days since are estimated at the same rate (${money(notLoaded)} SAR) and included in Recharge needed.` : "",
+    "Projects: LH Use = ADM, then the card / branch mapping, then a branch that is itself a project — the same rule as every wallet page.",
+  ].filter(Boolean).join(" ");
+  note(ws, r, notes, N); ws.getRow(r).height = 56;
+  const SUM_TOTAL = `${S}!$B$${TOT}`; const SUM_BUDGET = `${S}!$D$${TOT}`;
+  const check = (sh, row, n, cond) => {
+    const c = sh.getCell(row, n);
+    c.value = f(`IF(${cond},"${SAME}","Differs from the Summary")`, SAME);
+    c.font = { size: 9, color: { argb: C.okInk } }; c.alignment = { horizontal: "right" };
   };
-  for (const name of names) {
-    smallRow(name, `SUMIFS(${pRange("total")},${pRange("name")},${q(name)})`, consOf.get(name) || 0,
-      `SUMIFS(${bRange("budget")},${bRange("name")},${q(name)})`, budOf.get(name) || 0);
+
+  // ---- 2 By card
+  {
+    const cw = sheet(wb, "By card", [22, 26, 20, 18, 22, 11], 4);
+    titleBar(cw, "Consumption and budget by card", 6);
+    note(cw, 2, `${basisText(fc.key)} · ${fmtRange(fc.from, fc.to)} · budget ${b.days} days · fuel + services`, 6);
+    headRow(cw, 4, ["Card", "Project", "Consumption (SAR)", "Per day (SAR)", `Budget, ${b.days} days (SAR)`, "Share"], 2);
+    const list = m.byCard.rows.map(x => ({ name: x.name, project: projectText(projectsOf(x.invoices, x.serviceList), NOT_MAPPED), total: r3(x.fuel) + r3(x.services) }));
+    list.sort((a, z) => z.total - a.total || a.name.localeCompare(z.name, "en", { numeric: true }));
+    const offTotal = r3(m.offCard.fuel) + r3(m.offCard.services);
+    if (offTotal || m.offCard.count || m.offCard.serviceCount) {
+      // where those invoices go: the same projects as the Summary (shared rule)
+      const all = [...m.byProject.rows, ...m.notMapped.list];
+      const inv = all.flatMap(x => x.invoices || []).filter(i => branchClass(i.branch) !== "card");
+      const svc = all.flatMap(x => x.serviceList || []).filter(x => !(x.card && branchClass(x.card) === "card"));
+      list.push({ name: NOT_ON_CARD, project: projectText(projectsOf(inv, svc), NOT_MAPPED), total: offTotal, out: true });
+    }
+    const f1 = 5; const l1 = f1 + list.length - 1; const t1 = l1 + 1;
+    list.forEach((x, k) => {
+      const row = f1 + k; const color = x.out ? C.orangeInk : C.ink; const pd = fc.days ? x.total / fc.days : 0;
+      const a = cw.getCell(row, 1); a.value = x.name; bodyCell(a, { bold: !x.out, color, indent: 1 });
+      const p = cw.getCell(row, 2); p.value = x.project; bodyCell(p, { color: !x.out && x.project.includes(NOT_MAPPED) ? C.orangeInk : C.ink }); p.alignment = { wrapText: true, vertical: "middle" };
+      const c = cw.getCell(row, 3); c.value = x.total; bodyCell(c, { num: true, color });
+      const d = cw.getCell(row, 4); d.value = f(`IF(${BASIS_DAYS}>0,C${row}/${BASIS_DAYS},0)`, pd); bodyCell(d, { num: true, color });
+      const e = cw.getCell(row, 5); e.value = f(`D${row}*${BUDGET_DAYS}`, pd * b.days); bodyCell(e, { num: true, color });
+      const s = cw.getCell(row, 6); s.value = f(`IF(${SUM_TOTAL}<>0,C${row}/${SUM_TOTAL},0)`, grand ? x.total / grand : 0); bodyCell(s, { pct: true, color });
+      cw.getRow(row).height = x.out ? 34 : 20;
+    });
+    const tot = list.reduce((n, x) => n + x.total, 0); const pd = fc.days ? tot / fc.days : 0;
+    const sm = (L, v) => f(list.length ? `SUM(${L}${f1}:${L}${l1})` : "0", v);
+    cw.getCell(t1, 1).value = "Total"; cw.getCell(t1, 1).alignment = { indent: 1, vertical: "middle" };
+    sumCells(cw, t1, [[3, sm("C", tot), MONEY2], [4, sm("D", pd), MONEY2], [5, sm("E", pd * b.days), MONEY2],
+      [6, f(`IF(${SUM_TOTAL}<>0,C${t1}/${SUM_TOTAL},0)`, grand ? tot / grand : 0), "0.0%"]]);
+    totalRow(cw, t1, 6);
+    check(cw, t1 + 1, 5, `AND(ROUND(C${t1}-${SUM_TOTAL},2)=0,ROUND(E${t1}-${SUM_BUDGET},2)=0)`);
+    note(cw, t1 + 3, `"${NOT_ON_CARD}" = invoices whose Branch is not a GBE-CRD card (project branches, Supervisor, empty) and services without a card. Project = where the card's invoices go under the shared project rule.`, 6);
+    cw.getRow(t1 + 3).height = 30;
   }
-  const nmBud = perDay(r3(b.notMapped.total)) * b.days;
-  const nmRow = smallRow(NOT_MAPPED, pRef.out, amount(model.notMapped), `${B.ref}!$${B.col("budget")}$${bp.out}`, nmBud);
-  S.ws.getRow(nmRow).font = { color: { argb: ORANGE } };
-  const sLast = S.row;
-  const consAll = [...consOf.values()].reduce((x, v) => x + v, 0) + amount(model.notMapped);
-  const budAll = names.reduce((x, n) => x + (budOf.get(n) || 0), 0) + nmBud;
-  const tAt = S.add({ item: "Total" });
-  set("B", tAt, f(`SUM(B${sFirst}:B${sLast})`, consAll), MONEY2);
-  set("C", tAt, f(`IF(${V("days")}>0,B${tAt}/${V("days")},0)`, w.days ? consAll / w.days : 0), MONEY2);
-  set("D", tAt, f(`SUM(D${sFirst}:D${sLast})`, budAll), MONEY2);
-  set("E", tAt, f(`IF(${V("total")}<>0,B${tAt}/${V("total")},0)`, winTotal ? consAll / winTotal : 0), "0.0%");
-  S.ws.getRow(tAt).font = { bold: true };
-  ["A", "B", "C", "D", "E"].forEach(col => { S.ws.getCell(`${col}${tAt}`).fill = { type: "pattern", pattern: "solid", fgColor: { argb: GREEN_FILL } }; });
+
+  // ---- 3 Daily
+  {
+    const cols = m.byProject.rows.map(x => ({ name: x.name, rows: [x] }));
+    if (m.notMapped.total) cols.push({ name: NOT_MAPPED, rows: m.notMapped.list, out: true });
+    const n = cols.length + 2;
+    const days = []; for (let d = fc.from; d <= fc.to; d = addDays(d, 1)) days.push(d);
+    const vals = cols.map(x => perDay(x.rows, days));
+    const dw = sheet(wb, "Daily", [18, ...cols.map(() => 14), 16], 4);
+    titleBar(dw, "Consumption per day, by project (SAR)", n);
+    note(dw, 2, `${basisText(fc.key)} · ${fmtRange(fc.from, fc.to)} · fuel + services`, n);
+    headRow(dw, 4, ["Date", ...cols.map(x => x.name), "Total"]);
+    const f1 = 5; const l1 = f1 + days.length - 1; const t1 = l1 + 1;
+    days.forEach((d, j) => {
+      const row = f1 + j;
+      const a = dw.getCell(row, 1); a.value = toD(d); bodyCell(a, { indent: 1 }); a.numFmt = "ddd d mmm yyyy";
+      const dayTotal = vals.reduce((s, v) => s + Math.round(v[j] * 1000), 0) / 1000;
+      cols.forEach((x, k) => { const c = dw.getCell(row, k + 2); c.value = vals[k][j]; bodyCell(c, { num: true, color: x.out ? C.orangeInk : C.ink }); });
+      const t = dw.getCell(row, n); t.value = f(cols.map((_, k) => `${col(k + 2)}${row}`).join("+") || "0", dayTotal); bodyCell(t, { num: true, bold: true });
+    });
+    dw.getCell(t1, 1).value = "Total"; dw.getCell(t1, 1).alignment = { indent: 1, vertical: "middle" };
+    sumCells(dw, t1, Array.from({ length: n - 1 }, (_, i) => {
+      const k = i + 2; const L = col(k);
+      const v = k === n ? grand : vals[k - 2].reduce((s, x) => s + Math.round(x * 1000), 0) / 1000;
+      return [k, f(days.length ? `SUM(${L}${f1}:${L}${l1})` : "0", v), MONEY2];
+    }));
+    totalRow(dw, t1, n);
+    check(dw, t1 + 1, n, `ROUND(${col(n)}${t1}-${SUM_TOTAL},2)=0`);
+  }
   return wb;
-}
-
-function rateCols(nameHeader) {
-  return [
-    { key: "name", header: nameHeader, type: "text", width: 26 }, { key: "count", header: "Invoices", type: "int", width: 10 },
-    { key: "fuel", header: "Fuel", width: 15 }, { key: "services", header: "Services", width: 13 }, { key: "total", header: "Total", width: 16 },
-    { key: "avg", header: "Per day", width: 13 }, { key: "share", header: "Share", type: "pct", width: 9 },
-  ];
-}
-
-const MONEY_KEYS = new Set(["fuel", "services", "total", "avg", "basis", "rate", "budget"]);
-// right-align the number headers (newSheet only knows its own 3-decimal money type)
-function moneyHeads(sh) {
-  sh.cols.forEach((c, i) => {
-    if (MONEY_KEYS.has(c.key) || c.key === "days") sh.ws.getCell(6, i + 1).alignment = { horizontal: "right", vertical: "middle", wrapText: true };
-  });
-}
-// add a row; money to 2 decimals
-function add(sh, values, style) {
-  const r = sh.add(values, style);
-  sh.cols.forEach((c, i) => {
-    if (values[c.key] == null) return;
-    if (MONEY_KEYS.has(c.key)) sh.ws.getCell(r, i + 1).numFmt = MONEY2;
-    if (c.key === "days") sh.ws.getCell(r, i + 1).numFmt = "#,##0";
-  });
-  return r;
 }
 
 export async function downloadConsumptionWorkbook(input, opts) {
@@ -265,7 +272,7 @@ export async function downloadConsumptionWorkbook(input, opts) {
   const wb = buildConsumptionWorkbook(ExcelJS, input, opts);
   const blob = new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob); a.download = consumptionFileName(input.model.window.from, input.model.window.to);
+  a.href = URL.createObjectURL(blob); a.download = consumptionFileName(input.budget.basis.from, input.budget.basis.to);
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
