@@ -2,10 +2,10 @@
 // Every page and Excel export uses invoiceProject(): Consumption, Cost, Accounting's cost
 // table, the wallet workbook and the usage report's Project column, so the same invoice
 // always gets the same project.  First match wins:
-//   1 "supervisor" the Branch is a supervisor's card  -> SUPERVISOR_GROUP (a group, not a project;
-//                                                        whatever the use type or a saved mapping)
-//   2 "card"       GBE-CRD-1 / GBE-CRD-2              -> its own project (project managers' cards)
-//   3 "lh"         use type LH Use                    -> ADM
+//   1 "card"       GBE-CRD-1 / GBE-CRD-2              -> its own project (project managers' cards)
+//   2 "lh"         use type LH Use                    -> ADM, on a supervisor's card too
+//   3 "supervisor" the Branch is a supervisor's card  -> SUPERVISOR_GROUP (a group, not a project;
+//                                                        whatever its saved mapping)
 //   4 "branch"     the Branch is one of the PROJECTS  -> that project
 //   5 "mapping"    the Branch's mapping, only when it names one of the PROJECTS (066 one per
 //                  Branch; 074 dated: the period that covers the invoice date)
@@ -15,7 +15,7 @@
 
 // ---- the two lists: the only place to change them (no database change) ----
 // The projects, exactly.  GBE-CRD-1 and GBE-CRD-2 are the only card codes that are projects.
-export const PROJECTS = ["ADM", "FDP", "LMS", "JDL Van", "Management", "GBE-CRD-1", "GBE-CRD-2"];
+export const PROJECTS = ["ADM", "FDP", "LMS", "JDL Van", "MGF", "SHC", "Management", "GBE-CRD-1", "GBE-CRD-2"];
 // Supervisors' cards.  A new supervisor card: add its code here.
 export const SUPERVISOR_CARDS = [
   "GBE-CRD-9", "GBE-CRD-22", "GBE-CRD-23", "GBE-CRD-24", "GBE-CRD-25", "GBE-CRD-26",
@@ -81,10 +81,10 @@ export const LH_PROJECT = "ADM";
 // { branch, useType, date } -> { project, how }
 //   how: "supervisor" (project = SUPERVISOR_GROUP) | "card" | "lh" | "branch" | "mapping" | null
 export function invoiceProject({ branch, useType, date }, resolver = null) {
-  if (isSupervisorCard(branch)) return { project: SUPERVISOR_GROUP, how: "supervisor" };
   const own = projectName(branch);
   if (own && branchClass(branch) === "card") return { project: own, how: "card" };
   if (normBranch(useType).toLowerCase() === "lh use") return { project: LH_PROJECT, how: "lh" };
+  if (isSupervisorCard(branch)) return { project: SUPERVISOR_GROUP, how: "supervisor" };
   if (own) return { project: own, how: "branch" };
   const mapped = projectName(resolver ? resolver.of(branch, String(date || "").slice(0, 10)) : null);
   if (mapped) return { project: mapped, how: "mapping" };

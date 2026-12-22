@@ -78,7 +78,7 @@ export const PETRO_WALLET_CONS_I18N = {
     svcNoProject: "خدمات من غير مشروع",
     offCard: "مش على كارت (فروع، Supervisor، فاضي، خدمات من غير كارت) — موجودة في حسب المشروع",
     supervisorCards: "كروت المشرفين",
-    supervisorSub: "{n} كارت · مش مشروع",
+    supervisorSub: "{n} كارت · مش مشروع · الـLH Use بتاعها في ADM",
     notMapped: "لسه مش مربوطة بمشروع",
     cardsTotal: "إجمالي الكروت",
     projectsTotal: "إجمالي المشاريع",
@@ -123,8 +123,8 @@ export const PETRO_WALLET_CONS_I18N = {
     totalRow: "الإجمالي",
     checkBad: "الجدول مش بيجمّع للإجمالي ({total}). بلّغ.",
     source: {
-      current: "نفس القاعدة في كل الصفحات: كروت المشرفين مجموعة لوحدها، GBE-CRD-1 و GBE-CRD-2 مشاريع، LH Use = ADM، بعدين الفرع اللي اسمه مشروع، بعدين الربط (066).",
-      periods: "نفس القاعدة في كل الصفحات: كروت المشرفين مجموعة لوحدها، GBE-CRD-1 و GBE-CRD-2 مشاريع، LH Use = ADM، بعدين الفرع اللي اسمه مشروع، بعدين الربط بالتاريخ (074).",
+      current: "نفس القاعدة في كل الصفحات: GBE-CRD-1 و GBE-CRD-2 مشاريع، LH Use = ADM (حتى على كارت مشرف)، باقي كروت المشرفين مجموعة لوحدها، بعدين الفرع اللي اسمه مشروع، بعدين الربط (066).",
+      periods: "نفس القاعدة في كل الصفحات: GBE-CRD-1 و GBE-CRD-2 مشاريع، LH Use = ADM (حتى على كارت مشرف)، باقي كروت المشرفين مجموعة لوحدها، بعدين الفرع اللي اسمه مشروع، بعدين الربط بالتاريخ (074).",
       error: "مش قادر أقرا الربط المحفوظ، فأي كارت أو فرع محتاج ربط ظاهر \"مش مربوط\" (المشاريع وكروت المشرفين زي ما هي).",
     },
     row: {
@@ -217,7 +217,7 @@ export const PETRO_WALLET_CONS_I18N = {
     svcNoProject: "Services without project",
     offCard: "Not on a card (branches, Supervisor, empty, services without a card) — counted in By project",
     supervisorCards: "Supervisor cards",
-    supervisorSub: "{n} cards · not a project",
+    supervisorSub: "{n} cards · not a project · their LH Use is in ADM",
     notMapped: "Not mapped to a project yet",
     cardsTotal: "Cards total",
     projectsTotal: "Projects total",
@@ -262,8 +262,8 @@ export const PETRO_WALLET_CONS_I18N = {
     totalRow: "Total",
     checkBad: "This table doesn't add up to the total ({total}). Please report it.",
     source: {
-      current: "The same rule on every page: supervisor cards are their own group, GBE-CRD-1 and GBE-CRD-2 are projects, LH Use = ADM, then a branch that is a project, then the saved mapping (066).",
-      periods: "The same rule on every page: supervisor cards are their own group, GBE-CRD-1 and GBE-CRD-2 are projects, LH Use = ADM, then a branch that is a project, then the dated mapping (074).",
+      current: "The same rule on every page: GBE-CRD-1 and GBE-CRD-2 are projects, LH Use = ADM (on a supervisor card too), other supervisor card fuel is its own group, then a branch that is a project, then the saved mapping (066).",
+      periods: "The same rule on every page: GBE-CRD-1 and GBE-CRD-2 are projects, LH Use = ADM (on a supervisor card too), other supervisor card fuel is its own group, then a branch that is a project, then the dated mapping (074).",
       error: "Couldn't read the saved mapping, so any card or branch that needs one shows as \"not mapped\" (projects and supervisor cards are not affected).",
     },
     row: {

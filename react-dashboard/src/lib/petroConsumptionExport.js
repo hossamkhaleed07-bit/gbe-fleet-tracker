@@ -189,8 +189,8 @@ export function buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo
     `Rate = consumption in the ${basisText(fc.key).toLowerCase()} (${fmtRange(fc.from, fc.to)}) ÷ ${fc.days} days, fuel and services; voided service invoices are excluded.`,
     m.notMapped.total ? `${money(m.notMapped.total)} SAR is not mapped to a project yet (PetroApp Wallet › Consumption › Map them).` : "Every invoice is in a project or on a supervisor card.",
     b.notLoadedDays ? `Invoices are loaded up to ${fmtDay(loadedTo)}: the ${b.notLoadedDays} days since are estimated at the same rate (${money(notLoaded)} SAR) and included in Recharge needed.` : "",
-    m.supervisor.count ? `"${SUPERVISOR_GROUP}" are the supervisors' own cards, not a project; one row per card is in By card.` : "",
-    "LH Use = ADM. The same project rule as every wallet page.",
+    m.supervisor.count ? `"${SUPERVISOR_GROUP}" are the supervisors' own cards, not a project; one row per card is in By card (there with its LH Use).` : "",
+    "LH Use = ADM, on a supervisor card too. The same project rule as every wallet page.",
   ].filter(Boolean).join(" ");
   note(ws, r, notes, N); ws.getRow(r).height = 56;
   const SUM_TOTAL = `${S}!$B$${TOT}`; const SUM_BUDGET = `${S}!$D$${TOT}`;

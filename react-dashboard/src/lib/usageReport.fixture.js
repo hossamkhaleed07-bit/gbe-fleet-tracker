@@ -1,4 +1,4 @@
-// Fixed sample for the project rule (20 Dec 2026 and the day before): the 7 projects, both
+// Fixed sample for the project rule (20 Dec 2026 and the day before): the 9 projects, both
 // spellings of GBE-CRD-2, supervisor cards with old mappings saved on them (their own code, or a
 // project), LH, and another provider.  Everything in it is placed.  Used by the tests only.
 const row = (entry_date, use_type, branch, fuel_type, cost, data_source = "PetroApp") => ({ entry_date, use_type, branch, fuel_type, cost, data_source });
@@ -34,7 +34,10 @@ export const DAY_SAMPLE = [
   row("2026-12-20", "GBE Vehicle", "LMS", "Diesel", 210),
   row("2026-12-20", "GBE Vehicle", "ADM", "91", 185),
   row("2026-12-20", "JDL Vehicle", "JDL Van", "Diesel", 160),
+  row("2026-12-20", "GBE Vehicle", "MGF", "91", 75),
+  row("2026-12-20", "GBE Vehicle", "SHC", "91", 55),
   row("2026-12-20", "LH use", "LH", "Diesel", 320),
+  row("2026-12-20", "LH use", "GBE-CRD-30", "Diesel", 45), // a supervisor card's LH Use: ADM
   row("2026-12-20", "GBE Vehicle", "ADM", "91", 90, "Futurehub"),
 ];
 export const PREV_SAMPLE = [

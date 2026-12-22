@@ -149,21 +149,21 @@ describe("Previous Day column", () => {
   });
 });
 
-// 22 Dec: the 7 projects, "Supervisor cards" as one group, never a row per card code.
-describe("Project column: the 7 projects and Supervisor cards (fixed sample, 20 Dec 2026)", () => {
+// 22 Dec: the 9 projects, "Supervisor cards" as one group, never a row per card code.
+describe("Project column: the 9 projects and Supervisor cards (fixed sample, 20 Dec 2026)", () => {
   const resolver = projectResolver({ current: MAPPING_SAMPLE });
   const opts = { byBranch: false, selectedBranches: null, prevRows: PREV_SAMPLE, resolver };
   const rowsOf = (o = {}) => buildReport(DAY_SAMPLE, { ...opts, ...o }).filter(l => l.type === "row");
   const ALLOWED = new Set([...PROJECTS, SUPERVISOR_GROUP]);
 
-  it("only the 7 projects and Supervisor cards appear, with or without the branch breakdown, for any mapping", () => {
+  it("only the 9 projects and Supervisor cards appear, with or without the branch breakdown, for any mapping", () => {
     const resolvers = [resolver, null, projectResolver({ current: DAY_SAMPLE.map(r => ({ branch: r.branch, project: r.branch })) }),
       projectResolver({ periods: MAPPING_SAMPLE.map(m => ({ ...m, valid_from: "2026-12-01", valid_to: null })) })];
     for (const res of resolvers) for (const byBranch of [false, true]) {
       expect(rowsOf({ resolver: res, byBranch }).map(l => l.project).filter(p => !ALLOWED.has(p))).toEqual([]);
     }
     const futurehub = (branch) => buildReport([{ data_source: "Futurehub", use_type: "GBE Vehicle", fuel_type: "91", branch, cost: 5 }], { byBranch: false, selectedBranches: null })[0].project;
-    expect([futurehub("GBE-CRD-23"), futurehub("MGF"), futurehub("ADM")]).toEqual([SUPERVISOR_GROUP, NOT_MAPPED, "ADM"]);
+    expect([futurehub("GBE-CRD-23"), futurehub("XYZ"), futurehub("MGF")]).toEqual([SUPERVISOR_GROUP, NOT_MAPPED, "MGF"]);
   });
 
   it("one row per use type + project + fuel; all supervisor cards together, after the projects", () => {
@@ -172,9 +172,11 @@ describe("Project column: the 7 projects and Supervisor cards (fixed sample, 20 
       ["DA Use", "Supervisor cards", "91", 3, 193.5, 1, 66],
       ["FDP use", "FDP", "Diesel", 1, 240, 0, 0],
       ["GBE Vehicle", "ADM", "91", 1, 185, 0, 0],
+      ["GBE Vehicle", "MGF", "91", 1, 75, 0, 0],
+      ["GBE Vehicle", "SHC", "91", 1, 55, 0, 0],
       ["GBE Vehicle", "LMS", "Diesel", 1, 210, 1, 205],
       ["JDL Vehicle", "JDL Van", "Diesel", 1, 160, 0, 0],
-      ["LH use", "ADM", "Diesel", 1, 320, 1, 300],
+      ["LH use", "ADM", "Diesel", 2, 365, 1, 300],             // LH, and LH Use on GBE-CRD-30
       ["Management Use", "ADM", "95", 0, 0, 1, 40],            // only the day before: kept, as since #19
       ["Management Use", "GBE-CRD-1", "95", 1, 132.75, 0, 0],
       ["Management Use", "GBE-CRD-2", "95", 2, 210, 1, 100],   // GBE-CRD-2 and "G B E-2"
@@ -221,6 +223,6 @@ describe("Project column: the 7 projects and Supervisor cards (fixed sample, 20 
     expect(calc.formulas.filter(x => !sameValue(x.cached, x.value))).toEqual([]);
     expect(wb.getWorksheet("Daily").getRow(4).values).toContain(SUPERVISOR_GROUP);
     const C = wb.getWorksheet("By card"); const proj = {}; for (let k = 5; C.getCell(k, 1).value !== "Total"; k++) proj[C.getCell(k, 1).value] = C.getCell(k, 2).value;
-    expect(proj).toMatchObject({ "GBE-CRD-1": "GBE-CRD-1", "GBE-CRD-2": "GBE-CRD-2", "GBE-CRD-23": SUPERVISOR_GROUP, "GBE-CRD-27": SUPERVISOR_GROUP });
+    expect(proj).toMatchObject({ "GBE-CRD-1": "GBE-CRD-1", "GBE-CRD-2": "GBE-CRD-2", "GBE-CRD-23": SUPERVISOR_GROUP, "GBE-CRD-27": SUPERVISOR_GROUP, "GBE-CRD-30": `ADM · ${SUPERVISOR_GROUP}` });
   });
 });

@@ -128,7 +128,7 @@ export function incompleteCount(rows, selectedBranches) {
   return n;
 }
 
-// The project a row belongs to: one of the 7 projects, "Supervisor cards" (one row per use
+// The project a row belongs to: one of the PROJECTS, "Supervisor cards" (one row per use
 // type + fuel, never one per card) or "Not mapped".
 //   PetroApp: the ONE rule every wallet page uses (invoiceProject.js), so the same invoice has
 //     the same project here as on Consumption, Cost and Accounting.
