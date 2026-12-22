@@ -25,7 +25,8 @@ export const SUPERVISOR_CARDS = [
 const SPELLINGS = { "G B E-2": "GBE-CRD-2", JDL: "JDL Van" };
 export const SUPERVISOR_GROUP = "Supervisor cards";
 
-export const normBranch = (b) => String(b ?? "").trim().replace(/\s+/g, " ");
+// one space between words, none around; hidden marks (e.g. pasted right-to-left marks) dropped
+export const normBranch = (b) => String(b ?? "").replace(/\p{Cf}/gu, "").trim().replace(/\s+/g, " ");
 // letters and digits only, so spaces, dashes, case and hidden characters do not matter
 const nameKey = (v) => normBranch(v).toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const PROJECT_BY_KEY = new Map([...PROJECTS.map(p => [nameKey(p), p]), ...Object.entries(SPELLINGS).map(([k, p]) => [nameKey(k), p])]);
@@ -36,8 +37,12 @@ export const projectName = (v) => PROJECT_BY_KEY.get(nameKey(v)) || null;
 export const isSupervisorCard = (branch) => SUPERVISOR_KEYS.has(nameKey(branch));
 
 const OTHER_BRANCHES = new Set(["", "supervisor", "management"]);
-// PetroApp's "G B E-2" is card GBE-CRD-2.
-const cardSpelling = (b) => (nameKey(b) === "gbe2" ? "GBE-CRD-2" : b);
+// PetroApp's "G B E-2" is card GBE-CRD-2; extra spaces in a code ("GBE-CRD -4") are the same card.
+const cardSpelling = (b) => {
+  if (nameKey(b) === "gbe2") return "GBE-CRD-2";
+  const m = /^GBE-*CRD-*(\d+)$/i.exec(b.replace(/\s+/g, ""));
+  return m ? `GBE-CRD-${m[1]}` : b;
+};
 
 // card: GBE-CRD-<number> (and G B E-2); other: Supervisor, Management, empty; project: any other branch.
 export function branchClass(branch) {
@@ -50,6 +55,14 @@ export function branchClass(branch) {
 export const branchLabel = (branch) => (branchClass(branch) === "card" ? cardSpelling(normBranch(branch)).toUpperCase() : normBranch(branch));
 // Branch key, as the database builds it (066 private.petroapp_branch_key).
 export const branchKey = (b) => normBranch(b).toLowerCase();
+// The same for every spacing of a branch or card code ("GBE-CRD -4" = "GBE-CRD-4").
+export const sameBranchKey = (b) => branchLabel(b).toLowerCase().replace(/\s+/g, "");
+// Looks a branch up in a Map by database key: the clean spelling first, then any spacing of it.
+function branchLookup(map) {
+  const loose = new Map();
+  for (const [k, v] of map) { const s = sameBranchKey(k); if (s && (!loose.has(s) || branchKey(branchLabel(k)) === k)) loose.set(s, v); }
+  return (branch) => map.get(branchKey(branchLabel(branch))) ?? loose.get(sameBranchKey(branch));
+}
 
 // branch + date -> mapped project name, or null.
 //   periods (074, petroapp_branch_project_periods): the period of the branch covering the date;
@@ -64,14 +77,16 @@ export function projectResolver({ periods = null, current = [] } = {}) {
       if (!byKey.has(k)) byKey.set(k, []);
       byKey.get(k).push({ project: String(p.project || "").trim(), from: p.valid_from ? String(p.valid_from).slice(0, 10) : null, to: p.valid_to ? String(p.valid_to).slice(0, 10) : null });
     }
+    const find = branchLookup(byKey);
     const of = (branch, date) => {
-      const hit = (byKey.get(branchKey(branch)) || []).find(p => (!p.from || date >= p.from) && (!p.to || date <= p.to));
+      const hit = (find(branch) || []).find(p => (!p.from || date >= p.from) && (!p.to || date <= p.to));
       return hit?.project || null;
     };
     return { source: "periods", of };
   }
   const map = new Map((current || []).map(m => [m.branch_key || branchKey(m.branch), String(m.project || "").trim()]));
-  return { source: "current", of: (branch) => map.get(branchKey(branch)) || null };
+  const find = branchLookup(map);
+  return { source: "current", of: (branch) => find(branch) || null };
 }
 // loadProjectMapping()'s answer -> resolver ({ error } or nothing: no mapping, rules 1 and 3 only)
 export const resolverFor = (mapping) => projectResolver(mapping?.periods ? { periods: mapping.periods } : { current: mapping?.current || [] });
