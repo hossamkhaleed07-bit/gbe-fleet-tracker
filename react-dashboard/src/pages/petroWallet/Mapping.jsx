@@ -9,6 +9,7 @@ import { useLang } from "../../contexts/LanguageContext";
 import { useToast } from "../../contexts/ToastContext";
 import { fmtDate, fmtMoney, petroWalletErrorMessage } from "../../lib/petroWallet";
 import { branchClass, loadBranchMapping, normBranch, setBranchProject } from "../../lib/petroWalletData";
+import { isProjectName } from "../../lib/invoiceProject";
 import { DetailHead, Empty, useWallet } from "./shared";
 
 const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -35,7 +36,7 @@ export default function PetroWalletMapping() {
   const names = useMemo(() => {
     const set = new Map();
     for (const x of [...(rows || []).map(r => r.project), ...(services || []).map(s => s.project)]) {
-      const n = clean(x); if (n && !set.has(n.toLowerCase())) set.set(n.toLowerCase(), n);
+      const n = clean(x); if (isProjectName(n) && !set.has(n.toLowerCase())) set.set(n.toLowerCase(), n);
     }
     return [...set.values()].sort((a, b) => a.localeCompare(b, "en"));
   }, [rows, services]);
@@ -43,13 +44,15 @@ export default function PetroWalletMapping() {
   if (error) return <><DetailHead title={k("title")} back="consumption" noRange /><section className="pw-check bad"><TriangleAlert size={18} /><span>{petroWalletErrorMessage(t, error)}</span></section></>;
   if (!rows) return <><DetailHead title={k("title")} back="consumption" noRange /><Empty>{t("petroWallet.loading")}</Empty></>;
 
-  const unmapped = rows.filter(r => !clean(r.project));
+  // a card / branch code saved as the project is not a project: still not mapped
+  const unmapped = rows.filter(r => !isProjectName(clean(r.project)));
   const shown = onlyUnmapped && unmapped.length ? unmapped : rows;
   const changed = rows.filter(r => r.branch_key in edits && clean(edits[r.branch_key]) !== clean(r.project));
-  const remapped = changed.filter(r => clean(r.project));   // already had a project: its history moves too
+  const codes = changed.filter(r => clean(edits[r.branch_key]) && !isProjectName(edits[r.branch_key]));   // refused
+  const remapped = changed.filter(r => isProjectName(clean(r.project)));   // already had a project: its history moves too
 
   async function save() {
-    if (!changed.length || saving) return;
+    if (!changed.length || codes.length || saving) return;
     setSaving(true);
     let done = 0;
     for (const r of changed) {
@@ -67,7 +70,7 @@ export default function PetroWalletMapping() {
     <>
       <DetailHead title={k("title")} sub={k("sub")} back="consumption" noRange>
         {isAdmin && (
-          <button type="button" className="btn btn-primary" onClick={save} disabled={!changed.length || saving}>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={!changed.length || codes.length > 0 || saving}>
             <Save size={15} /> {saving ? k("saving") : k("save", { n: changed.length })}
           </button>
         )}
@@ -77,6 +80,9 @@ export default function PetroWalletMapping() {
         <TriangleAlert size={18} />
         <span>{unmapped.length ? k("unmappedCount", { n: unmapped.length }) : k("allMapped")} · {k("noDates")}</span>
       </section>
+      {codes.length > 0 && (
+        <section className="pw-check bad"><TriangleAlert size={18} /><span>{k("notAProject", { names: codes.map(r => clean(edits[r.branch_key])).join(", ") })}</span></section>
+      )}
       {remapped.length > 0 && (
         <section className="pw-check bad"><TriangleAlert size={18} /><span>{k("remapWarn", { names: remapped.map(r => normBranch(r.branch) || k("empty")).join(", ") })}</span></section>
       )}

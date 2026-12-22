@@ -68,7 +68,7 @@ describe("every page gives the same invoice the same project", () => {
   });
 
   it("the usage report's Project column agrees, invoice by invoice", () => {
-    for (const i of ALL) expect(projectFor(i.useType, i.branch, { source: "PetroApp", date: i.date, resolver: MAP })).toBe(i.project || "—");
+    for (const i of ALL) expect(projectFor(i.useType, i.branch, { source: "PetroApp", date: i.date, resolver: MAP })).toBe(i.project || "Not mapped");
   });
 
   it("projectsOf: biggest first, not placed last", () => {
