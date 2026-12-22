@@ -583,8 +583,11 @@
   }
   .filter-dropdown-search:focus { border-color: var(--blue); }
   .filter-dropdown-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; }
+  /* flex: none — the list is a height-limited flex column, and overflow: hidden
+     lets its items shrink below their text, so a long list was squashed (text
+     cut in half) instead of scrolling. */
   .filter-dropdown-option {
-    display: block; width: 100%; text-align: left; border: none; background: none; cursor: pointer;
+    flex: none; line-height: 1.4; display: block; width: 100%; text-align: left; border: none; background: none; cursor: pointer;
     padding: 0.5rem 0.6rem; border-radius: 8px; font-size: 0.85rem; font-family: inherit; color: var(--ink-2);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }

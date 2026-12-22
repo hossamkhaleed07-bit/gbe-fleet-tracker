@@ -514,7 +514,8 @@ export default function FuelInvoiceGrid() {
     return allRows.filter(row => {
       if (!row.id) return true;
       for (const key of SELECT_FIELD_KEYS) {
-        if (fieldFilters[key] && (row[key] || "") !== fieldFilters[key]) return false;
+        // trimmed, because the options offered are (see distinctValues)
+        if (fieldFilters[key] && (row[key] || "").toString().trim() !== fieldFilters[key]) return false;
       }
       if (dateFrom && (row.entry_date || "") < dateFrom) return false;
       if (dateTo && (row.entry_date || "") > dateTo) return false;
