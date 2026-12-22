@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Search, Maximize2, X, ChevronDown, Download, FileSpreadsheet } from "lucide-react";
+import { Check, Search, Maximize2, X, ChevronDown, Download, FileSpreadsheet } from "lucide-react";
 import { DataSheetGrid, keyColumn, textColumn, floatColumn, createTextColumn, createContextMenuComponent, renderContextMenuItem } from "react-datasheet-grid";
 import "react-datasheet-grid/dist/style.css";
 import HeroPortal from "./HeroPortal";
@@ -182,13 +182,12 @@ function useFilterPopover(filterKey, openKey, setOpenKey) {
   return { btnRef, panelRef, pos, isOpen, toggle };
 }
 
-// Single-select filter pill — click opens a portal-rendered options panel
+// Multi-select filter pill — click opens a portal-rendered options panel
 // (search box included once there are more than a handful of options)
 // instead of a native <select>, per her "professional dropdown" request.
-// Selecting an option (or "All ...") applies it immediately and closes the
-// panel, same semantics as the native select it replaces — no multi-select,
-// preserving the existing single-value-per-field filter logic exactly.
-function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey, onSelect }) {
+// Ticking an option applies it immediately and keeps the panel open so more can
+// be ticked (a row matches any of them); "All ..." clears the field and closes.
+function FilterDropdown({ filterKey, label, values, options, openKey, setOpenKey, onSelect }) {
   const { btnRef, panelRef, pos, isOpen, toggle } = useFilterPopover(filterKey, openKey, setOpenKey);
   const [search, setSearch] = useState("");
   useEffect(() => { if (isOpen) setSearch(""); }, [isOpen]);
@@ -196,16 +195,19 @@ function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey,
   const filtered = search.trim()
     ? options.filter(o => o.toLowerCase().includes(search.trim().toLowerCase()))
     : options;
+  const toggleOption = opt => onSelect(values.includes(opt) ? values.filter(v => v !== opt) : [...values, opt]);
+  const pillText = values.length > 1 ? `${label}: ${values.length}` : values[0] || label;
 
   return (
     <>
       <button
         ref={btnRef}
         type="button"
-        className={"filter-pill" + (value ? " filter-pill-active" : "")}
+        className={"filter-pill" + (values.length ? " filter-pill-active" : "")}
+        title={values.length > 1 ? values.join(", ") : undefined}
         onClick={toggle}
       >
-        <span className="filter-pill-label">{value || label}</span>
+        <span className="filter-pill-label">{pillText}</span>
         <ChevronDown size={13} />
       </button>
       {isOpen && pos && createPortal(
@@ -222,8 +224,8 @@ function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey,
           <div className="filter-dropdown-list">
             <button
               type="button"
-              className={"filter-dropdown-option" + (!value ? " selected" : "")}
-              onClick={() => { onSelect(""); setOpenKey(null); }}
+              className={"filter-dropdown-option" + (!values.length ? " selected" : "")}
+              onClick={() => { onSelect([]); setOpenKey(null); }}
             >
               All {label}
             </button>
@@ -231,9 +233,12 @@ function FilterDropdown({ filterKey, label, value, options, openKey, setOpenKey,
               <button
                 key={opt}
                 type="button"
-                className={"filter-dropdown-option" + (opt === value ? " selected" : "")}
-                onClick={() => { onSelect(opt); setOpenKey(null); }}
+                role="checkbox"
+                aria-checked={values.includes(opt)}
+                className={"filter-dropdown-option" + (values.includes(opt) ? " selected" : "")}
+                onClick={() => toggleOption(opt)}
               >
+                <span className="filter-dropdown-check" aria-hidden="true">{values.includes(opt) && <Check size={11} strokeWidth={3} />}</span>
                 {opt}
               </button>
             ))}
@@ -448,14 +453,14 @@ export default function FuelInvoiceGrid() {
   const MAX_UNDO = 50;
 
   const [search, setSearch] = useState("");
-  const [fieldFilters, setFieldFilters] = useState({}); // { [key]: value }
+  const [fieldFilters, setFieldFilters] = useState({}); // { [key]: [values] } — empty/absent = all
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   // Which filter dropdown (a field key, or "__date_range") is currently
   // open — only one at a time, opening another closes the previous one.
   const [openFilter, setOpenFilter] = useState(null);
 
-  const hasActiveFilters = search.trim() !== "" || dateFrom !== "" || dateTo !== "" || Object.values(fieldFilters).some(Boolean);
+  const hasActiveFilters = search.trim() !== "" || dateFrom !== "" || dateTo !== "" || Object.values(fieldFilters).some(v => v.length > 0);
   function handleClearFilters() {
     setSearch("");
     setFieldFilters({});
@@ -509,13 +514,13 @@ export default function FuelInvoiceGrid() {
   // behind a filter before you have filled it in.
   const filteredRows = useMemo(() => {
     const s = search.trim().toLowerCase();
-    const filtering = SELECT_FIELD_KEYS.some(k => fieldFilters[k]) || dateFrom || dateTo || s;
+    const filtering = SELECT_FIELD_KEYS.some(k => fieldFilters[k]?.length) || dateFrom || dateTo || s;
     if (!filtering) return allRows;
     return allRows.filter(row => {
       if (!row.id) return true;
       for (const key of SELECT_FIELD_KEYS) {
         // trimmed, because the options offered are (see distinctValues)
-        if (fieldFilters[key] && (row[key] || "").toString().trim() !== fieldFilters[key]) return false;
+        if (fieldFilters[key]?.length && !fieldFilters[key].includes((row[key] || "").toString().trim())) return false;
       }
       if (dateFrom && (row.entry_date || "") < dateFrom) return false;
       if (dateTo && (row.entry_date || "") > dateTo) return false;
@@ -1148,11 +1153,11 @@ export default function FuelInvoiceGrid() {
               key={f.key}
               filterKey={f.key}
               label={f.label}
-              value={fieldFilters[f.key] || ""}
+              values={fieldFilters[f.key] || []}
               options={distinctValues(allRows, f.key)}
               openKey={openFilter}
               setOpenKey={setOpenFilter}
-              onSelect={opt => setFieldFilters(prev => ({ ...prev, [f.key]: opt }))}
+              onSelect={vals => setFieldFilters(prev => ({ ...prev, [f.key]: vals }))}
             />
           ))}
           <DateRangeDropdown
