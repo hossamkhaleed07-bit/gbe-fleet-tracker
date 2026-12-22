@@ -4,7 +4,9 @@
 // always gets the same project.  First match wins:
 //   1 "lh"       use type LH Use            -> ADM (the #18 rule; wins over a mapping, S2)
 //   2 "mapping"  the Branch's mapping        -> its project (066 one per Branch; 074 dated:
-//                                              the period that covers the invoice date)
+//                                              the period that covers the invoice date).
+//                                              Only a real project name counts: a card or
+//                                              branch code saved as the project is ignored.
 //   3 "branch"   the Branch is a project name (not a card, not Supervisor / Management /
 //                G B E-2 / empty)            -> the Branch text (LH, MGF, ...)
 //   4 null       not placed                  -> the Consumption page's warning
@@ -23,6 +25,13 @@ export function branchClass(branch) {
   if (OTHER_BRANCHES.has(b.toLowerCase())) return "other";
   return "project";
 }
+// A real project name (FDP, ADM, SHC, ...): never empty, never a card or branch code, however
+// it is spelled (GBE-CRD-23, "GBE CRD 23", CRD-27, G B E-2, GBE-2), never Supervisor / Management.
+export function isProjectName(v) {
+  if (branchClass(v) !== "project") return false;
+  return !/^(gbe)?(crd)?\d+$/.test(normBranch(v).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""));
+}
+
 // Same spelling for the same value ("gbe-crd-4 " and "GBE-CRD-4" are one card).
 export const branchLabel = (branch) => (branchClass(branch) === "card" ? normBranch(branch).toUpperCase() : normBranch(branch));
 // Branch key, as the database builds it (066 private.petroapp_branch_key).
@@ -59,8 +68,8 @@ export const LH_PROJECT = "ADM";
 export function invoiceProject({ branch, useType, date }, resolver = null) {
   if (normBranch(useType).toLowerCase() === "lh use") return { project: LH_PROJECT, how: "lh" };
   const mapped = resolver ? resolver.of(branch, String(date || "").slice(0, 10)) : null;
-  if (mapped) return { project: mapped, how: "mapping" };
-  if (branchClass(branch) === "project") return { project: normBranch(branch), how: "branch" };
+  if (isProjectName(mapped)) return { project: normBranch(mapped), how: "mapping" };
+  if (isProjectName(branch)) return { project: normBranch(branch), how: "branch" };
   return { project: null, how: null };
 }
 
