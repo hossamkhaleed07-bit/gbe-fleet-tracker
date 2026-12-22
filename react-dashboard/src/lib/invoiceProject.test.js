@@ -50,6 +50,35 @@ describe("invoiceProject: first match wins", () => {
     expect(rule("GBE-CRD-4")).toEqual({ project: "FDP", how: "mapping" });
     for (const b of ["GBE-CRD-5", "XYZ", "LH", "Supervisor", ""]) expect(rule(b), b).toEqual({ project: null, how: null });   // XYZ -> XYZ is not one of the projects
   });
+  // spaces before, after or inside a code, no-break spaces and hidden marks never matter
+  const spaced = (b) => [`${b} `, `  ${b}`, `${b}\u00a0`, `${b}\u200f`];
+  const spacedCard = (n) => [...spaced(`GBE-CRD-${n}`), `GBE-CRD -${n}`, `GBE-CRD- ${n}`, `GBE - CRD - ${n}`, `gbe crd ${n}`];
+  it("extra spaces: a project and a mapped branch (GBE) give the same project as without them", () => {
+    const r = projectResolver({ current: [{ branch_key: "gbe", project: "ADM" }] });
+    for (const b of ["GBE", ...spaced("GBE"), "gbe "]) expect(rule(b, "DA Use", r), JSON.stringify(b)).toEqual({ project: "ADM", how: "mapping" });
+    for (const b of ["GBE", ...spaced("GBE")]) expect(rule(b), JSON.stringify(b)).toEqual({ project: null, how: null });   // not saved yet: the banner, as one branch
+    expect(new Set(spaced("GBE").map(branchLabel))).toEqual(new Set(["GBE"]));
+    for (const p of PROJECTS) for (const b of spaced(p)) expect(rule(b).project, JSON.stringify(b)).toBe(p);
+    expect(rule("JDL  Van")).toEqual({ project: "JDL Van", how: "branch" });
+  });
+  it("extra spaces in a card code: the same card, the same project", () => {
+    for (const b of spacedCard(1)) expect(rule(b, "LH use"), JSON.stringify(b)).toEqual({ project: "GBE-CRD-1", how: "card" });
+    for (const b of spacedCard(23)) expect(rule(b, "SUP Use"), JSON.stringify(b)).toEqual({ project: SUPERVISOR_GROUP, how: "supervisor" });
+    for (const b of spacedCard(4)) expect(rule(b, "DA Use"), JSON.stringify(b)).toEqual({ project: "FDP", how: "mapping" });
+    for (const n of [1, 4, 23]) for (const b of spacedCard(n)) expect([branchClass(b), branchLabel(b)], JSON.stringify(b)).toEqual(["card", `GBE-CRD-${n}`]);
+    for (const b of ["GBE", "GBE-CRD", "GBE-FLEET-04", "GBE-CRD-1 / 4", "CRD-4"]) expect(branchClass(b), b).toBe("project");   // not card codes
+  });
+  it("a mapping saved on a badly spaced spelling serves the card; the exact spelling wins; no Branch never borrows one", () => {
+    const only = projectResolver({ current: [{ branch_key: "gbe-crd -4", project: "LMS" }] });
+    expect([rule("GBE-CRD-4", "DA Use", only).project, rule("GBE-CRD -4", "DA Use", only).project]).toEqual(["LMS", "LMS"]);
+    for (const rows of [["gbe-crd -4", "LMS"], ["gbe-crd-4", "FDP"]].map((x, i, a) => (i ? [...a].reverse() : a))) {
+      const both = projectResolver({ current: rows.map(([branch_key, project]) => ({ branch_key, project })) });
+      expect([rule("GBE-CRD-4", "DA Use", both).project, rule("GBE-CRD-4 ", "DA Use", both).project, rule("GBE-CRD -4", "DA Use", both).project]).toEqual(["FDP", "FDP", "FDP"]);
+    }
+    expect(rule(" ", "DA Use", only)).toEqual({ project: null, how: null });
+    const dated = projectResolver({ periods: [{ branch_key: "gbe-crd-4", project: "LMS", valid_from: null, valid_to: "2026-12-09" }, { branch_key: "gbe-crd-4", project: "FDP", valid_from: "2026-12-10", valid_to: null }] });
+    expect([rule("GBE-CRD -4 ", "DA Use", dated, "2026-12-09").project, rule("GBE-CRD -4 ", "DA Use", dated).project]).toEqual(["LMS", "FDP"]);
+  });
   it("074's dated periods, for a card that needs a mapping", () => {
     const dated = projectResolver({ periods: [
       { branch_key: "gbe-crd-4", project: "LMS", valid_from: null, valid_to: "2026-12-09" },
@@ -108,6 +137,17 @@ describe("every page gives the same invoice the same project", () => {
   });
   it("the usage report's Project column agrees, invoice by invoice", () => {
     for (const i of ALL) expect(projectFor(i.useType, i.branch, { source: "PetroApp", date: i.date, resolver: MAP })).toBe(i.project || "Not mapped");
+  });
+  it("badly spaced codes: the same groups, cards, totals and usage-report project as the clean ones", () => {
+    const raw = [["GBE-CRD-35", "DA Use", 100], ["GBE-CRD-4", "DA Use", 25], ["GBE-CRD-1", "LH use", 30], ["FDP", "FDP use", 9], ["GBE", "DA Use", 7]];
+    const bad = { "GBE-CRD-35": "GBE-CRD -35 ", "GBE-CRD-4": " GBE - CRD-4", "GBE-CRD-1": "GBE-CRD- 1", FDP: "FDP ", GBE: "GBE " };
+    const both = (f) => withProjects(raw.map(([b, u, c]) => inv(f(b), u, c)), MAP);
+    const clean = both(b => b), spacedInv = both(b => bad[b]);
+    expect(spacedInv.map(i => [i.branch, i.cls, i.project])).toEqual(clean.map(i => [i.branch, i.cls, i.project]));
+    const pick = (x) => { const c = consumptionModel({ all: x, services: [], window: w, resolver: MAP }); return [c.byProject.rows, c.supervisor.cards, c.byCard.rows, c.notMapped.list].map(l => l.map(r => [r.name, r.total])); };
+    expect(pick(spacedInv)).toEqual(pick(clean));
+    expect(pick(spacedInv)[3]).toEqual([["GBE", 7]]);
+    for (const [b, u] of raw) expect(projectFor(u, bad[b], { source: "PetroApp", date: "2026-12-10", resolver: MAP })).toBe(projectFor(u, b, { source: "PetroApp", date: "2026-12-10", resolver: MAP }));
   });
   it("projectsOf: projects biggest first, supervisor cards, then not placed", () => {
     expect(projectsOf(inWin).map(p => p.project)).toEqual(["ADM", "Management", "JDL Van", "GBE-CRD-1", "FDP", "GBE-CRD-2", SUPERVISOR_GROUP, null]);

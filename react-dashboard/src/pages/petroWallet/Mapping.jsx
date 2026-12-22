@@ -10,7 +10,7 @@ import { useLang } from "../../contexts/LanguageContext";
 import { useToast } from "../../contexts/ToastContext";
 import { fmtDate, fmtMoney, petroWalletErrorMessage } from "../../lib/petroWallet";
 import { branchClass, loadBranchMapping, normBranch, setBranchProject } from "../../lib/petroWalletData";
-import { PROJECTS, branchKey, isSupervisorCard, projectName } from "../../lib/invoiceProject";
+import { PROJECTS, isSupervisorCard, projectName, sameBranchKey } from "../../lib/invoiceProject";
 import { DetailHead, Empty, useWallet } from "./shared";
 
 const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -34,7 +34,7 @@ export default function PetroWalletMapping() {
   useEffect(() => { load(); }, []);
 
   // Branches with invoices the shared rule cannot place (the same ones as the page's warning)
-  const notPlaced = useMemo(() => new Set((all || []).filter(i => !i.project).map(i => branchKey(i.branch))), [all]);
+  const notPlaced = useMemo(() => new Set((all || []).filter(i => !i.project).map(i => sameBranchKey(i.branch))), [all]);
 
   if (error) return <><DetailHead title={k("title")} back="consumption" noRange /><section className="pw-check bad"><TriangleAlert size={18} /><span>{petroWalletErrorMessage(t, error)}</span></section></>;
   if (!rows) return <><DetailHead title={k("title")} back="consumption" noRange /><Empty>{t("petroWallet.loading")}</Empty></>;
@@ -42,7 +42,7 @@ export default function PetroWalletMapping() {
   // fixed: a supervisor card or a project itself; its saved mapping, if any, is not used
   const fixed = (r) => (isSupervisorCard(r.branch) ? k("supervisorCard") : projectName(r.branch));
   const saved = (r) => clean(r.project);
-  const unmapped = rows.filter(r => !fixed(r) && !projectName(r.project) && notPlaced.has(r.branch_key));
+  const unmapped = rows.filter(r => !fixed(r) && !projectName(r.project) && notPlaced.has(sameBranchKey(r.branch)));
   const ignored = rows.filter(r => fixed(r) && saved(r) && (isSupervisorCard(r.branch) || projectName(saved(r)) !== projectName(r.branch)));   // "JDL" on JDL Van is the same project
   const shown = onlyUnmapped && unmapped.length ? unmapped : rows;
   const changed = rows.filter(r => r.branch_key in edits && clean(edits[r.branch_key]) !== saved(r));
