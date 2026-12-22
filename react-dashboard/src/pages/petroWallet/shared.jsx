@@ -9,6 +9,7 @@ import { ArrowLeft, ArrowRight, Download, Pencil } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtDate, fmtMoney } from "../../lib/petroWallet";
 import { sumOf } from "../../lib/petroWalletData";
+import { SUPERVISOR_GROUP } from "../../lib/invoiceProject";
 
 export const useWallet = () => useOutletContext();
 
@@ -104,10 +105,10 @@ export function DetailHead({ title, sub, back, onExport, exportDisabled, noRange
 }
 
 // The Project cell of a cost row: the projects its invoices go to under the shared rule
-// (invoiceProject.js), biggest first; "not mapped yet" (orange) for invoices it can't place.
+// (invoiceProject.js), biggest first; the supervisor cards; "not mapped yet" (orange) for invoices it can't place.
 export function ProjectCell({ list }) {
   const { t } = useLang();
-  const names = (list || []).filter(p => p.project).map(p => p.project);
+  const names = (list || []).filter(p => p.project).map(p => (p.project === SUPERVISOR_GROUP ? t("petroWallet.pg.cost.supervisorCards") : p.project));
   const out = (list || []).some(p => !p.project);
   if (!names.length && !out) return <span className="muted">—</span>;
   return (

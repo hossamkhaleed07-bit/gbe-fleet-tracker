@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   COLUMNS, NOT_MAPPED, NO_VALUE, buildReport, changeOf, changeText, compareLabel, pctChange, prevText, projectFor, summarizeRows, visibleColumns,
 } from "./usageReport";
-import { invoiceProject, isProjectName, projectGroups, projectResolver, spentByProject } from "./invoiceProject";
-import { consumptionModel } from "./petroConsumption";
+import ExcelJS from "exceljs";
+import { PROJECTS, SUPERVISOR_GROUP, invoiceProject, projectResolver, spentByProject } from "./invoiceProject";
+import { budgetModel } from "./petroConsumption";
+import { buildConsumptionWorkbook } from "./petroConsumptionExport";
+import { recalc, sameValue } from "./xlsxRecalc";
 import { prepareInvoices } from "./petroWalletData";
 import { DAY_SAMPLE, MAPPING_SAMPLE, PREV_SAMPLE } from "./usageReport.fixture";
 
@@ -41,22 +44,17 @@ describe("Project column", () => {
     expect(projectFor("GBE Vehicle", "ADM", { source: "Futurehub" })).toBe("ADM");
   });
 
-  it("PetroApp uses the shared wallet rule: LH -> ADM, mapping, project branch, else none", () => {
-    const resolver = projectResolver({ current: [{ branch_key: "gbe-crd-23", project: "FDP" }, { branch_key: "jdl van", project: "JDL" }] });
+  it("PetroApp uses the shared wallet rule", () => {
+    const resolver = projectResolver({ current: [{ branch_key: "gbe-crd-4", project: "FDP" }] });
     const pa = (use, branch) => projectFor(use, branch, { source: "PetroApp", date: "2026-12-11", resolver });
-    expect(pa("LH use", "GBE-CRD-23")).toBe("ADM");      // LH wins over the card's mapping (S2)
-    expect(pa("DA Use", "GBE-CRD-23")).toBe("FDP");      // mapping
-    expect(pa("GBE Vehicle", "JDL Van")).toBe("JDL");    // mapping, not the branch text (S4)
-    expect(pa("DA Use", "LMS")).toBe("LMS");             // the branch is a project
-    expect(pa("GBE Vehicle", "GBE-CRD-9")).toBe(NOT_MAPPED); // an unmapped card is not a project
-    expect(pa("SUP Use", "Management")).toBe(NOT_MAPPED);
-    expect(projectFor("DA Use", "GBE-CRD-23", { source: "PetroApp" })).toBe(NOT_MAPPED); // no mapping read
-    // the same answer as the wallet pages
-    for (const [use, branch] of [["LH use", "GBE-CRD-23"], ["DA Use", "GBE-CRD-23"], ["DA Use", "LMS"], ["SUP Use", ""]]) {
+    expect(pa("LH use", "LH")).toBe("ADM");
+    expect(pa("DA Use", "GBE-CRD-23")).toBe(SUPERVISOR_GROUP);
+    expect(pa("DA Use", "GBE-CRD-4")).toBe("FDP");         // mapping
+    expect(pa("GBE Vehicle", "JDL Van")).toBe("JDL Van");
+    expect(pa("GBE Vehicle", "GBE-CRD-5")).toBe(NOT_MAPPED); // neither a project nor a supervisor card
+    for (const [use, branch] of [["LH use", "GBE-CRD-23"], ["DA Use", "GBE-CRD-4"], ["DA Use", "LMS"], ["SUP Use", ""]]) {
       expect(pa(use, branch)).toBe(invoiceProject({ branch, useType: use, date: "2026-12-11" }, resolver).project || NOT_MAPPED);
     }
-    const lines = buildReport(ROWS, { byBranch: false, selectedBranches: null, resolver }).filter(l => l.type === "row" && l.use === "DA Use");
-    expect(lines.map(l => [l.project, l.cost])).toEqual([["FDP", 30], ["LMS", 20]]);
   });
 
   it("GBE Vehicle splits by project from the invoices; other use types group as before", () => {
@@ -64,7 +62,7 @@ describe("Project column", () => {
     const pa = lines.filter(l => l.type === "row" && l.source === "PetroApp").map(l => [l.use, l.project, l.fuel, l.count, l.cost]);
     expect(pa).toEqual([
       ["DA Use", "LMS", "91", 1, 20],
-      ["DA Use", NOT_MAPPED, "91", 1, 30],
+      ["DA Use", SUPERVISOR_GROUP, "91", 1, 30],
       ["FDP use", NOT_MAPPED, "91", 1, 10],
       ["GBE Vehicle", "ADM", "91", 5, 130],
       ["GBE Vehicle", "LMS", "91", 1, 40],
@@ -124,12 +122,12 @@ describe("Previous Day column", () => {
       .map(l => [l.use, l.project, l.fuel, l.count, l.cost, l.prevCount, l.prevCost, changeText(l.change)]);
     expect(pa).toEqual([
       ["DA Use", "LMS", "91", 1, 20, 1, 100, "▼ 80.0%"],
-      ["DA Use", NOT_MAPPED, "91", 1, 30, 0, 0, "New"],
+      ["DA Use", SUPERVISOR_GROUP, "91", 1, 30, 0, 0, "New"],
       ["FDP use", NOT_MAPPED, "91", 1, 10, 0, 0, "New"],
       ["GBE Vehicle", "ADM", "91", 5, 130, 1, 40, "▲ 225.0%"],
       ["GBE Vehicle", "LMS", "91", 1, 40, 2, 50, "▼ 20.0%"],
       ["GBE Vehicle", "ADM", "Diesel", 5, 240, 1, 295, "▼ 18.6%"],
-      ["JDL Vehicle", "JDL", "91", 0, 0, 1, 30, "▼ 100% · none today"],
+      ["JDL Vehicle", "JDL Van", "91", 0, 0, 1, 30, "▼ 100% · none today"],
       ["LH use", "ADM", "Diesel", 2, 205, 1, 205, "0.0%"],
     ]);
     const paTotal = lines.find(l => l.type === "sourceTotal" && l.source === "PetroApp");
@@ -151,75 +149,80 @@ describe("Previous Day column", () => {
   });
 });
 
-// 22 Dec regression: cards saved in the mapping with their own code as the "project" showed as
-// projects, one row per card.
-describe("Project column: only real projects (fixed sample, 20 Dec 2026)", () => {
+// 22 Dec: the 9 projects, "Supervisor cards" as one group, never a row per card code.
+describe("Project column: the 9 projects and Supervisor cards (fixed sample, 20 Dec 2026)", () => {
   const resolver = projectResolver({ current: MAPPING_SAMPLE });
   const opts = { byBranch: false, selectedBranches: null, prevRows: PREV_SAMPLE, resolver };
   const rowsOf = (o = {}) => buildReport(DAY_SAMPLE, { ...opts, ...o }).filter(l => l.type === "row");
-  // the grouping before the shared rule (#19): GBE Vehicle -> branch, LH use -> ADM, the rest none
-  const oldProject = (r) => ({ "gbe vehicle": r.branch, "lh use": "ADM" })[r.use_type.toLowerCase()] || NO_VALUE;
+  const ALLOWED = new Set([...PROJECTS, SUPERVISOR_GROUP]);
 
-  it("isProjectName: projects yes; card and branch codes no, however spelled", () => {
-    for (const p of ["FDP", "ADM", "JDL", "SHC", "LMS", "MGF", " fdp ", "Project 7"]) expect(isProjectName(p), p).toBe(true);
-    for (const c of ["GBE-CRD-23", "gbe-crd-30", "GBE CRD 35", "GBE-CRD-39\u200f", "CRD-27", "G B E-2", "GBE-2", "Supervisor", "Management", "", null]) expect(isProjectName(c), String(c)).toBe(false);
-  });
-
-  it("no card or branch code ever appears, with or without the branch breakdown, for any mapping", () => {
+  it("only the 9 projects and Supervisor cards appear, with or without the branch breakdown, for any mapping", () => {
     const resolvers = [resolver, null, projectResolver({ current: DAY_SAMPLE.map(r => ({ branch: r.branch, project: r.branch })) }),
       projectResolver({ periods: MAPPING_SAMPLE.map(m => ({ ...m, valid_from: "2026-12-01", valid_to: null })) })];
     for (const res of resolvers) for (const byBranch of [false, true]) {
-      const shown = rowsOf({ resolver: res, byBranch }).map(l => l.project);
-      expect(shown.filter(p => p !== NOT_MAPPED && p !== NO_VALUE && !isProjectName(p))).toEqual([]);
+      expect(rowsOf({ resolver: res, byBranch }).map(l => l.project).filter(p => !ALLOWED.has(p))).toEqual([]);
     }
-    const futurehub = [{ data_source: "Futurehub", use_type: "GBE Vehicle", fuel_type: "91", branch: "GBE-CRD-23", cost: 5 }];
-    expect(buildReport(futurehub, { byBranch: false, selectedBranches: null })[0].project).toBe(NOT_MAPPED);
+    const futurehub = (branch) => buildReport([{ data_source: "Futurehub", use_type: "GBE Vehicle", fuel_type: "91", branch, cost: 5 }], { byBranch: false, selectedBranches: null })[0].project;
+    expect([futurehub("GBE-CRD-23"), futurehub("XYZ"), futurehub("MGF")]).toEqual([SUPERVISOR_GROUP, NOT_MAPPED, "MGF"]);
   });
 
-  it("one row per use type + project + fuel; what is not placed is one Not mapped row", () => {
+  it("one row per use type + project + fuel; all supervisor cards together, after the projects", () => {
     expect(rowsOf().filter(l => l.source === "PetroApp").map(l => [l.use, l.project, l.fuel, l.count, l.cost, l.prevCount, l.prevCost])).toEqual([
-      ["DA Use", "FDP", "91", 1, 64, 0, 0],
-      ["DA Use", "SHC", "91", 1, 71, 0, 0],
-      ["DA Use", "Not mapped", "91", 1, 58.5, 1, 66],
+      ["DA Use", "LMS", "91", 1, 49, 0, 0],
+      ["DA Use", "Supervisor cards", "91", 3, 193.5, 1, 66],
+      ["FDP use", "FDP", "Diesel", 1, 240, 0, 0],
+      ["GBE Vehicle", "ADM", "91", 1, 185, 0, 0],
+      ["GBE Vehicle", "MGF", "91", 1, 75, 0, 0],
+      ["GBE Vehicle", "SHC", "91", 1, 55, 0, 0],
       ["GBE Vehicle", "LMS", "Diesel", 1, 210, 1, 205],
-      ["GBE Vehicle", "MGF", "Diesel", 1, 185, 0, 0],
-      ["JDL Vehicle", "JDL", "Diesel", 1, 160, 0, 0],
-      ["LH use", "ADM", "Diesel", 1, 320, 1, 300],
-      ["Management Use", "ADM", "95", 1, 110, 0, 0],
-      ["Management Use", "FDP", "95", 0, 0, 1, 40],   // only the day before: kept, as since #19
-      ["Management Use", "Not mapped", "95", 2, 282.75, 1, 100],
-      ["SUP Use", "FDP", "91", 2, 155, 1, 85],
-      ["SUP Use", "JDL", "91", 1, 77, 0, 0],
-      ["SUP Use", "Not mapped", "91", 5, 494.75, 2, 160],
+      ["JDL Vehicle", "JDL Van", "Diesel", 1, 160, 0, 0],
+      ["LH use", "ADM", "Diesel", 2, 365, 1, 300],             // LH, and LH Use on GBE-CRD-30
+      ["Management Use", "ADM", "95", 0, 0, 1, 40],            // only the day before: kept, as since #19
+      ["Management Use", "GBE-CRD-1", "95", 1, 132.75, 0, 0],
+      ["Management Use", "GBE-CRD-2", "95", 2, 210, 1, 100],   // GBE-CRD-2 and "G B E-2"
+      ["Management Use", "Management", "95", 1, 110, 0, 0],
+      ["Management Use", "Supervisor cards", "95", 1, 70, 0, 0],
+      ["SUP Use", "Supervisor cards", "91", 4, 449.75, 3, 245],
+      ["SUP Use", "Supervisor cards", "95", 1, 95, 0, 0],
     ]);
   });
 
-  it("grouping matches the old report: same use type + fuel groups and amounts; GBE Vehicle and LH rows identical", () => {
+  it("grouping matches the old report: same use type + fuel groups and amounts", () => {
     const group = (list, key, val) => { const m = {}; for (const r of list) { const k = key(r); const [n, c] = val(r); m[k] = [(m[k]?.[0] || 0) + n, Math.round(((m[k]?.[1] || 0) + c) * 100) / 100]; } return m; };
-    const now = rowsOf().filter(l => l.count);
-    expect(group(now, l => [l.source, l.use, l.fuel].join("|"), l => [l.count, l.cost]))
+    expect(group(rowsOf().filter(l => l.count), l => [l.source, l.use, l.fuel].join("|"), l => [l.count, l.cost]))
       .toEqual(group(DAY_SAMPLE, r => [r.data_source, r.use_type, r.fuel_type].join("|"), r => [1, r.cost]));
-    const fixed = (use) => /gbe vehicle|lh use/i.test(use);
-    expect(group(now.filter(l => fixed(l.use)), l => [l.source, l.use, l.project, l.fuel].join("|"), l => [l.count, l.cost]))
-      .toEqual(group(DAY_SAMPLE.filter(r => fixed(r.use_type)), r => [r.data_source, r.use_type, oldProject(r), r.fuel_type].join("|"), r => [1, r.cost]));
   });
 
-  it("a project spelled two ways is one row", () => {
-    const res = projectResolver({ current: [{ branch: "GBE-CRD-23", project: "fdp" }, { branch: "GBE-CRD-27", project: "FDP" }] });
-    const sup = buildReport(DAY_SAMPLE, { byBranch: false, selectedBranches: null, resolver: res }).filter(l => l.type === "row" && l.use === "SUP Use" && l.project.toLowerCase() === "fdp");
-    expect(sup.map(l => l.count)).toEqual([3]);
-  });
-
-  it("usage report, Consumption and Spent by project give the same project totals for the same dates", () => {
+  it("usage report, Consumption, its Excel and Spent by project give the same totals; together = the wallet", () => {
     const pa = DAY_SAMPLE.filter(r => r.data_source === "PetroApp");
+    const wallet = pa.reduce((s, r) => s + r.cost, 0);
     const all = prepareInvoices(pa.map((r, i) => ({ ...r, id: `u${i}`, invoice_number: `U-${i}`, status: "Not Required" })));
     const usage = {}; for (const l of rowsOf().filter(x => x.source === "PetroApp" && x.count)) usage[l.project] = (usage[l.project] || 0) + l.cost;
+    const { [SUPERVISOR_GROUP]: sup, ...projects } = usage;
     const spent = spentByProject(all, [], resolver);
-    const cons = consumptionModel({ all, services: [], window: { from: "2026-12-20", to: "2026-12-20", days: 1 }, resolver });
-    const { [NOT_MAPPED]: notPlaced, ...projects } = usage;
+    const budget = budgetModel({ all, services: [], resolver, basis: "7d", days: 10, balance: 0, loadedTo: "2026-12-20", today: "2026-12-20", openingDate: "2026-12-20" });
+    const cons = budget.model;
+    expect(Object.keys(projects).sort()).toEqual([...PROJECTS].sort());
     expect(Object.fromEntries(spent.rows.map(r => [r.project, r.total]))).toEqual(projects);
     expect(Object.fromEntries(cons.byProject.rows.map(r => [r.name, r.total]))).toEqual(projects);
-    expect([spent.notPlaced.total, cons.notMapped.total]).toEqual([notPlaced, notPlaced]);
-    expect(projectGroups(all, [], resolver).notPlaced.inv).toHaveLength(8);
+    expect([spent.supervisor.total, cons.supervisor.total]).toEqual([sup, sup]);
+    expect(spent.supervisor.cards.map(c => [c.card, c.total])).toEqual(cons.supervisor.cards.map(c => [c.name, c.total]));
+    expect([spent.notPlaced.count, cons.notMapped.list.length, cons.allMapped]).toEqual([0, 0, true]);   // no banner
+    expect(cons.byProject.totals.total + cons.supervisor.total).toBeCloseTo(wallet, 6);
+    expect([spent.ok, cons.ok]).toEqual([true, true]);
+    // by card: every card, and only cards
+    expect(cons.byCard.rows.map(r => r.name).sort()).toEqual(["GBE-CRD-1", "GBE-CRD-2", "GBE-CRD-23", "GBE-CRD-27", "GBE-CRD-30", "GBE-CRD-35", "GBE-CRD-39", "GBE-CRD-42", "GBE-CRD-9"]);
+    expect(cons.byCard.rows.find(r => r.name === "GBE-CRD-2")).toMatchObject({ count: 2, total: 210 });
+    // the Excel report
+    const wb = buildConsumptionWorkbook(ExcelJS, { budget, balance: 0, loadedTo: "2026-12-20", today: "2026-12-20" });
+    const calc = recalc(wb); const S = wb.getWorksheet("Summary"); const excel = {}; let r = 12;
+    for (; S.getCell(r, 1).value !== "Total"; r++) excel[S.getCell(r, 1).value] = S.getCell(r, 2).value;
+    expect(excel).toEqual(usage);
+    expect(S.getCell(r - 1, 1).value).toBe(SUPERVISOR_GROUP);
+    expect(calc.get("Summary", `B${r}`)).toBeCloseTo(wallet, 6);
+    expect(calc.formulas.filter(x => !sameValue(x.cached, x.value))).toEqual([]);
+    expect(wb.getWorksheet("Daily").getRow(4).values).toContain(SUPERVISOR_GROUP);
+    const C = wb.getWorksheet("By card"); const proj = {}; for (let k = 5; C.getCell(k, 1).value !== "Total"; k++) proj[C.getCell(k, 1).value] = C.getCell(k, 2).value;
+    expect(proj).toMatchObject({ "GBE-CRD-1": "GBE-CRD-1", "GBE-CRD-2": "GBE-CRD-2", "GBE-CRD-23": SUPERVISOR_GROUP, "GBE-CRD-27": SUPERVISOR_GROUP, "GBE-CRD-30": `ADM · ${SUPERVISOR_GROUP}` });
   });
 });

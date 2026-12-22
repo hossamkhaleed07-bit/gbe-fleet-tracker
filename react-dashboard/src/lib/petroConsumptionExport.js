@@ -9,7 +9,7 @@
 // shown to 2); per day, budget, shares, tiles and totals are formulas, with the page's value
 // cached.  Sheets 2–3 point at the Summary and check their total against it.  Projects come from
 // the shared rule (invoiceProject.js).  English, left to right, like the other exports (#25).
-import { branchClass, projectsOf, projectText } from "./invoiceProject";
+import { SUPERVISOR_GROUP, branchClass, projectsOf, projectText } from "./invoiceProject";
 import { addDays } from "./petroWalletData";
 
 export const consumptionFileName = (from, to) => `GBE_PetroApp_Consumption_Budget_${from}_to_${to}.xlsx`;
@@ -128,6 +128,7 @@ export function buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo
   // ---- the table's rows first: the tiles point at its total
   const T0 = 10; // section title; T0+1 = header
   const rows = m.byProject.rows.map(r => ({ name: r.name, total: r3(r.fuel) + r3(r.services) }));
+  if (m.supervisor.count) rows.push({ name: SUPERVISOR_GROUP, total: r3(m.supervisor.fuel) + r3(m.supervisor.services), group: true });
   if (m.notMapped.total) rows.push({ name: NOT_MAPPED, total: r3(m.notMapped.fuel) + r3(m.notMapped.services), out: true });
   const first = T0 + 2; const last = first + rows.length - 1; const TOT = last + 1;
   const grand = rows.reduce((n, r) => n + r.total, 0);
@@ -168,7 +169,7 @@ export function buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo
   headRow(ws, T0 + 1, ["Project", "Consumption (SAR)", "Per day (SAR)", `Budget, ${b.days} days (SAR)`, "Share"]);
   rows.forEach((r, k) => {
     const row = first + k; const color = r.out ? C.orangeInk : C.ink; const pd = fc.days ? r.total / fc.days : 0;
-    const a = ws.getCell(row, 1); a.value = r.name; bodyCell(a, { bold: !r.out, color, indent: 1 });
+    const a = ws.getCell(row, 1); a.value = r.name; bodyCell(a, { bold: !r.out, color, indent: 1 }); if (r.group) a.font = { ...a.font, italic: true };
     const bC = ws.getCell(row, 2); bC.value = r.total; bodyCell(bC, { num: true, color });
     const c = ws.getCell(row, 3); c.value = f(`IF(${BASIS_DAYS}>0,B${row}/${BASIS_DAYS},0)`, pd); bodyCell(c, { num: true, color });
     const d = ws.getCell(row, 4); d.value = f(`C${row}*${BUDGET_DAYS}`, pd * b.days); bodyCell(d, { num: true, color });
@@ -186,9 +187,10 @@ export function buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo
   r += 1;
   const notes = [
     `Rate = consumption in the ${basisText(fc.key).toLowerCase()} (${fmtRange(fc.from, fc.to)}) ÷ ${fc.days} days, fuel and services; voided service invoices are excluded.`,
-    m.notMapped.total ? `${money(m.notMapped.total)} SAR is not mapped to a project yet (PetroApp Wallet › Consumption › Map them).` : "Every invoice is placed in a project.",
+    m.notMapped.total ? `${money(m.notMapped.total)} SAR is not mapped to a project yet (PetroApp Wallet › Consumption › Map them).` : "Every invoice is in a project or on a supervisor card.",
     b.notLoadedDays ? `Invoices are loaded up to ${fmtDay(loadedTo)}: the ${b.notLoadedDays} days since are estimated at the same rate (${money(notLoaded)} SAR) and included in Recharge needed.` : "",
-    "Projects: LH Use = ADM, then the card / branch mapping, then a branch that is itself a project — the same rule as every wallet page.",
+    m.supervisor.count ? `"${SUPERVISOR_GROUP}" are the supervisors' own cards, not a project; one row per card is in By card (there with its LH Use).` : "",
+    "LH Use = ADM, on a supervisor card too. The same project rule as every wallet page.",
   ].filter(Boolean).join(" ");
   note(ws, r, notes, N); ws.getRow(r).height = 56;
   const SUM_TOTAL = `${S}!$B$${TOT}`; const SUM_BUDGET = `${S}!$D$${TOT}`;
@@ -232,18 +234,19 @@ export function buildConsumptionWorkbook(ExcelJS, { budget: b, balance, loadedTo
       [6, f(`IF(${SUM_TOTAL}<>0,C${t1}/${SUM_TOTAL},0)`, grand ? tot / grand : 0), "0.0%"]]);
     totalRow(cw, t1, 6);
     check(cw, t1 + 1, 5, `AND(ROUND(C${t1}-${SUM_TOTAL},2)=0,ROUND(E${t1}-${SUM_BUDGET},2)=0)`);
-    note(cw, t1 + 3, `"${NOT_ON_CARD}" = invoices whose Branch is not a GBE-CRD card (project branches, Supervisor, empty) and services without a card. Project = where the card's invoices go under the shared project rule.`, 6);
+    note(cw, t1 + 3, `"${NOT_ON_CARD}" = invoices whose Branch is not a GBE-CRD card (project branches, Supervisor, empty) and services without a card. "${SUPERVISOR_GROUP}" = a supervisor's own card, not a project.`, 6);
     cw.getRow(t1 + 3).height = 30;
   }
 
   // ---- 3 Daily
   {
     const cols = m.byProject.rows.map(x => ({ name: x.name, rows: [x] }));
+    if (m.supervisor.count) cols.push({ name: SUPERVISOR_GROUP, rows: m.supervisor.cards });
     if (m.notMapped.total) cols.push({ name: NOT_MAPPED, rows: m.notMapped.list, out: true });
     const n = cols.length + 2;
     const days = []; for (let d = fc.from; d <= fc.to; d = addDays(d, 1)) days.push(d);
     const vals = cols.map(x => perDay(x.rows, days));
-    const dw = sheet(wb, "Daily", [18, ...cols.map(() => 14), 16], 4);
+    const dw = sheet(wb, "Daily", [18, ...cols.map(x => (x.name.length > 14 ? 17 : 14)), 16], 4);
     titleBar(dw, "Consumption per day, by project (SAR)", n);
     note(dw, 2, `${basisText(fc.key)} · ${fmtRange(fc.from, fc.to)} · fuel + services`, n);
     headRow(dw, 4, ["Date", ...cols.map(x => x.name), "Total"]);

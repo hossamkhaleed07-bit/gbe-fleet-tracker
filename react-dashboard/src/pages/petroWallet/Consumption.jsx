@@ -80,7 +80,7 @@ export default function PetroWalletConsumption() {
             <TriangleAlert size={20} />
             <div>
               <b>{k("unmapped.title", { n: nm.list.length, amount: fmtMoney(nm.total) })}</b>
-              <p>{k("unmapped.sub", { projects: fmtMoney(model.byProject.totals.total), wallet: fmtMoney(model.total), diff: fmtMoney(nm.total) })}</p>
+              <p>{k("unmapped.sub", { projects: fmtMoney(model.byProject.totals.total + model.supervisor.total), wallet: fmtMoney(model.total), diff: fmtMoney(nm.total) })}</p>
             </div>
             <button type="button" className="btn btn-primary" onClick={() => navigate(link("mapping"))}><Link2 size={15} /> {k("unmapped.action")}</button>
           </div>
@@ -137,7 +137,7 @@ export default function PetroWalletConsumption() {
         {tab === "card"
           ? <RateTable model={model} data={model.byCard} kind="card" whoPays={whoPays} w={w}
             out={{ label: k("offCard"), sub: model.offCard.names.length ? model.offCard.names.map(n => n || k("emptyBranch")).join(" · ") : null, ...model.offCard }} />
-          : <RateTable model={model} data={model.byProject} kind="project" whoPays={whoPays} w={w}
+          : <RateTable model={model} data={model.byProject} kind="project" whoPays={whoPays} w={w} sup={model.supervisor}
             out={{ label: k("notMapped"), sub: nm.list.map(label).join(" · ") || null, ...nm }} />}
         {tab === "project" && <p className="muted pw-cons-small">{sourceNote}</p>}
       </section>
@@ -210,6 +210,7 @@ function Budget({ budget: b, basis, setBasis, basisName, daysText, setDaysText, 
             {!rows.length && <tr><td colSpan={4} className="muted">{t("petroWallet.cons.empty")}</td></tr>}
           </tbody>
           <tfoot>
+            {view === "project" && b.supervisor.total > 0 && <tr className="pw-cons-sup"><td>{t("petroWallet.cons.supervisorCards")}</td><td className="num-cell">{fmtMoney(b.supervisor.rate)}</td><td className="num-cell">{fmtMoney(b.supervisor.budget)}</td><td className="num-cell pw-hide-sm">{b.budget ? pct(b.supervisor.budget / b.budget) : "—"}</td></tr>}
             {out.total > 0 && <tr className="pw-cons-out"><td>{outLabel}</td><td className="num-cell">{fmtMoney(out.rate)}</td><td className="num-cell">{fmtMoney(out.budget)}</td><td className="num-cell pw-hide-sm">{b.budget ? pct(out.budget / b.budget) : "—"}</td></tr>}
             <tr><td>{t("petroWallet.cons.walletTotal")}</td><td className="num-cell">{fmtMoney(b.rate)}</td><td className="num-cell"><b>{fmtMoney(b.budget)}</b></td><td className="num-cell pw-hide-sm">{b.budget ? "100.0%" : "—"}</td></tr>
           </tfoot>
@@ -231,16 +232,18 @@ function Kpi({ tone, label, value, sub, strong }) {
 }
 
 // One table: cards only, or projects only.  Highest first.  Under the rows: their total, the
-// one line outside them (not on a card / not mapped yet) and the wallet total.
+// supervisor cards (by project; opens per card), the one line outside them (not on a card /
+// not mapped yet) and the wallet total.
 const SORTS = { fuel: (r) => r.fuel, services: (r) => r.services, total: (r) => r.total };
-function RateTable({ model, data, kind, whoPays, w, out }) {
+function RateTable({ model, data, kind, whoPays, w, out, sup = null }) {
   const { t, lang } = useLang();
   const navigate = useNavigate();
   const { link } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.${key}`, vars);
   const [sort, setSort] = useState("total");
   const [open, setOpen] = useState(null);
-  if (!data.rows.length && !out.total) return <Empty>{k("empty")}</Empty>;
+  const [supOpen, setSupOpen] = useState(false);
+  if (!data.rows.length && !out.total && !sup?.count) return <Empty>{k("empty")}</Empty>;
 
   const rows = data.rows.slice().sort((a, b) => SORTS[sort](b) - SORTS[sort](a) || a.total - b.total);
   const pageOf = (r) => (kind === "card" ? `cost/card/${encodeURIComponent(r.name)}` : null);
@@ -317,6 +320,24 @@ function RateTable({ model, data, kind, whoPays, w, out }) {
               <td className="num-cell pw-hide-sm">{pct(model.total ? data.totals.total / model.total : 0)}</td>
               {whoPays && <td className="pw-hide-sm" />}{whoPays && <td className="pw-hide-sm" />}
             </tr>
+            {sup?.count > 0 && (
+              <tr className="pw-cons-sup pw-row-link" tabIndex={0} aria-expanded={supOpen} onClick={() => setSupOpen(o => !o)}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSupOpen(o => !o); } }}>
+                <td><ChevronDown size={14} className={`pw-chev${supOpen ? " open" : ""}`} /> {k("supervisorCards")}<span className="pw-age">{k("supervisorSub", { n: sup.cards.length })}</span></td>
+                <Money r={sup} strongTotal />
+                <td className="num-cell pw-hide-sm">{pct(sup.share)}</td>
+                {whoPays && <td className="pw-hide-sm" />}{whoPays && <td className="pw-hide-sm" />}
+              </tr>
+            )}
+            {supOpen && sup?.cards.map(r => (
+              <tr key={r.key} className="pw-sub-row">
+                <td><span dir="ltr">{r.name}</span><span className="pw-age">{t("petroWallet.pg.inv.count", { n: r.count })}</span></td>
+                <Money r={r} />
+                <td className="num-cell pw-hide-sm">{pct(r.share)}</td>
+                {whoPays && <td className="num-cell pw-hide-sm">{fmtMoney(r.company)}</td>}
+                {whoPays && <td className="num-cell pw-hide-sm">{fmtMoney(r.advances)}</td>}
+              </tr>
+            ))}
             {out.total > 0 && (
               <tr className="pw-cons-out">
                 <td>{out.label}{out.sub && <span className="pw-age">{out.sub}</span>}</td>

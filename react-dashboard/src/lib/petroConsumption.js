@@ -2,7 +2,7 @@
 //   consumptionWindow()  -> the from..to of a window (last 7 / 30 days, this / last month, custom)
 //   projectResolver()    -> branch + invoice date -> mapped project (066, or 074's dated periods)
 //   (an invoice's project: invoiceProject.js, the rule every page shares)
-//   consumptionModel()   -> totals, by card (cards only), by project (mapped only), daily
+//   consumptionModel()   -> totals, by card (cards only), by project (+ supervisor cards), daily
 //   forecastBasis()      -> the rate (last 7 or 30 days) and when the balance runs out
 //   budgetModel()        -> rate x days = estimated budget, per project / card, recharge needed
 //
@@ -11,7 +11,8 @@
 // wallet's "spent" and the usage report's PetroApp total for the same dates.
 // Every amount is in exactly one row of each view, or in its one line outside the rows:
 //   by card:    GBE-CRD-n rows + "not on a card" (branches, Supervisor / empty, services without a card)
-//   by project: project rows + "not mapped yet" (invoices the shared rule can't place; listed by Branch)
+//   by project: project rows + the supervisor cards (one line, with a row per card) + "not mapped
+//               yet" (invoices the shared rule can't place; listed by Branch)
 // The page and the Excel export (petroConsumptionExport.js) both use this model.
 import { addDays, daysBetween } from "./petroWalletData";
 import { branchClass, branchKey, branchLabel, normBranch, projectGroups, projectResolver } from "./invoiceProject";
@@ -113,11 +114,11 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
   // by card: GBE-CRD-n only (fuel by its Branch, a service by its own card, 068)
   const cards = new Map(); const offInv = []; const offSvc = []; const offNames = new Set();
   for (const i of inv) {
-    if (branchClass(i.branch) === "card") addTo(cards, branchKey(i.branch), branchLabel(i.branch), "card").inv.push(i);
+    if (branchClass(i.branch) === "card") addTo(cards, branchKey(branchLabel(i.branch)), branchLabel(i.branch), "card").inv.push(i);
     else { offInv.push(i); offNames.add(normBranch(i.branch)); }
   }
   for (const s of svc) {
-    if (s.card && branchClass(s.card) === "card") addTo(cards, branchKey(s.card), branchLabel(s.card), "card").svc.push(s);
+    if (s.card && branchClass(s.card) === "card") addTo(cards, branchKey(branchLabel(s.card)), branchLabel(s.card), "card").svc.push(s);
     else offSvc.push(s);
   }
   // by project: fuel through the mapping on the invoice date; services by their own project (068)
@@ -127,6 +128,10 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
   const unmapped = new Map(); const unInv = pg.notPlaced.inv; const unSvc = pg.notPlaced.svc;
   for (const i of unInv) addTo(unmapped, branchKey(i.branch), normBranch(i.branch), branchClass(i.branch)).inv.push(i);
   for (const s of unSvc) addTo(unmapped, SERVICE_NO_PROJECT, "", "service").svc.push(s);
+  // the supervisors' cards: one line (not a project), with its rows per card
+  const supCards = new Map();
+  for (const i of pg.supervisor.inv) addTo(supCards, branchKey(branchLabel(i.branch)), branchLabel(i.branch), "card").inv.push(i);
+  const supervisor = { ...outside(pg.supervisor.inv, pg.supervisor.svc, w.days, grandC), cards: table(supCards, w.days, grandC).rows };
   const byCard = table(cards, w.days, grandC);
   const byProject = table(projects, w.days, grandC);
   const offCard = { ...outside(offInv, offSvc, w.days, grandC), names: [...offNames].sort((a, b) => a.localeCompare(b, "en", { numeric: true })) };
@@ -146,14 +151,14 @@ export function consumptionModel({ all, services = [], window: w, resolver = pro
 
   const check = {
     byCard: cents(byCard.totals.total) + cents(offCard.total) === grandC,
-    byProject: cents(byProject.totals.total) + cents(notMapped.total) === grandC,
+    byProject: cents(byProject.totals.total) + cents(supervisor.total) + cents(notMapped.total) === grandC,
     daily: run === grandC,
   };
   return {
     window: w, source: resolver.source,
     fuel: sar(fuelC), services: sar(svcC), count: inv.length, serviceCount: svc.length, noCost: inv.filter(i => i.noCost).length,
     ...rate(grandC, w.days),
-    byCard, offCard, byProject, notMapped, allMapped: notMapped.list.length === 0, daily, check, ok: check.byCard && check.byProject && check.daily,
+    byCard, offCard, byProject, supervisor, notMapped, allMapped: notMapped.list.length === 0, daily, check, ok: check.byCard && check.byProject && check.daily,
   };
 }
 
@@ -216,7 +221,8 @@ export function budgetModel({ all, services = [], resolver = projectResolver(), 
   const recharge = Math.max(0, budget + notLoaded - bal);
   return {
     basis: fc, days: n, from: addDays(today, 1), to: n ? addDays(today, n) : today, model: m,
-    projects: m.byProject.rows.map(line), notMapped: { ...line({ ...m.notMapped, key: "", name: "", kind: "none" }) },
+    projects: m.byProject.rows.map(line), supervisor: { ...line({ ...m.supervisor, key: "", name: "", kind: "supervisor" }) },
+    notMapped: { ...line({ ...m.notMapped, key: "", name: "", kind: "none" }) },
     cards: m.byCard.rows.map(line), offCard: { ...line({ ...m.offCard, key: "", name: "", kind: "none" }) },
     rate: rateAll, budget, notLoadedDays, notLoaded, balance: bal, recharge, covered: recharge === 0,
     daysLeft: fc.daysLeft, runsOut: fc.runsOut,

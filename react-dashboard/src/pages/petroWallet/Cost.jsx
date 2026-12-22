@@ -1,8 +1,9 @@
 // Cost: every Branch value of the range's invoices in one of three tables — projects,
-// supervisor cards (GBE-CRD-xx), other (Supervisor, Management, G B E-2, empty) — and
+// cards (GBE-CRD-xx; G B E-2 is GBE-CRD-2), other (Supervisor, Management, empty) — and
 // their grand total, which is the period's Spent.
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleCheck, TriangleAlert } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { downloadXlsx, fmtMoney, periodSummary } from "../../lib/petroWallet";
 import { cardPeople, costView, inRange, servicesView, sumOf } from "../../lib/petroWalletData";
@@ -13,6 +14,7 @@ export default function PetroWalletCost() {
   const { t } = useLang();
   const navigate = useNavigate();
   const { all, statement, summary: s, range, link, services, resolver } = useWallet();
+  const [supOpen, setSupOpen] = useState(false);
   if (!all) return <WaitForInvoices title={t("petroWallet.pg.cost.title")} />;
   const inv = inRange(all, range.from, range.to);
   const v = costView(inv);
@@ -41,6 +43,7 @@ export default function PetroWalletCost() {
       { group: t("petroWallet.pg.cost.grand"), branch: "", ...v.grand },
       {},
       ...bp.rows.map(r => ({ group: t("petroWallet.pg.cost.byProject"), branch: r.project, count: r.count, total: r.total, project: r.project })),
+      ...(bp.supervisor.count ? [{ group: t("petroWallet.pg.cost.byProject"), branch: t("petroWallet.pg.cost.supervisorCards"), count: bp.supervisor.count, total: bp.supervisor.total, project: t("petroWallet.pg.cost.supervisorCards") }] : []),
       ...(bp.notPlaced.total ? [{ group: t("petroWallet.pg.cost.byProject"), branch: t("petroWallet.pg.cost.notPlaced"), count: bp.notPlaced.count, total: bp.notPlaced.total }] : []),
       { group: t("petroWallet.pg.cost.byProjectTotal"), branch: "", count: bp.total.count, total: bp.total.total },
     ];
@@ -77,6 +80,22 @@ export default function PetroWalletCost() {
                     <td className="num-cell">{fmtMoney(r.fuel)}</td>
                     <td className="num-cell">{fmtMoney(r.services)}</td>
                     <td className="num-cell"><b>{fmtMoney(r.total)}</b></td>
+                  </tr>
+                ))}
+                {bp.supervisor.count > 0 && (
+                  <tr className="pw-row-link" tabIndex={0} aria-expanded={supOpen} onClick={() => setSupOpen(o => !o)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSupOpen(o => !o); } }}>
+                    <td><ChevronDown size={14} className={`pw-chev${supOpen ? " open" : ""}`} /> <b>{t("petroWallet.pg.cost.supervisorCards")}</b>
+                      <span className="pw-age">{t("petroWallet.pg.inv.count", { n: bp.supervisor.count })}</span></td>
+                    <td className="num-cell">{fmtMoney(bp.supervisor.fuel)}</td>
+                    <td className="num-cell">{fmtMoney(bp.supervisor.services)}</td>
+                    <td className="num-cell"><b>{fmtMoney(bp.supervisor.total)}</b></td>
+                  </tr>
+                )}
+                {supOpen && bp.supervisor.cards.map(c => (
+                  <tr key={c.card} className="pw-sub-row">
+                    <td><span dir="ltr">{c.card}</span><span className="pw-age">{t("petroWallet.pg.inv.count", { n: c.count })}</span></td>
+                    <td className="num-cell">{fmtMoney(c.fuel)}</td><td className="num-cell">{fmtMoney(c.services)}</td><td className="num-cell">{fmtMoney(c.total)}</td>
                   </tr>
                 ))}
                 {bp.notPlaced.total !== 0 && (

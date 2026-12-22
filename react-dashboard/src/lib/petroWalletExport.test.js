@@ -256,7 +256,7 @@ describe("the workbook: data sheets, everything else formulas", () => {
     expect(heads.slice(-4)).toEqual(["Services", "Cost to company", "Share of cost", "Project"]);
     for (const u of ["ADM use", "DA Use", "GBE Vehicle"]) expect(heads).toContain(u);
     const branches = []; ws.eachRow((row, r) => { if (r > 6 && ["Project", "Card", "Other"].includes(row.getCell(1).value) && !String(row.getCell(2).value).startsWith("Subtotal")) branches.push(row.getCell(2).value); });
-    expect(branches).toEqual(["ADM", "GBE-CRD-23", "G B E-2"]); // projects, cards by number, other
+    expect(branches).toEqual(["ADM", "GBE-CRD-2", "GBE-CRD-23"]); // projects, then cards by number (G B E-2 = GBE-CRD-2)
     const total = rowWhere(ws, 1, "Total");
     const inv = wb.getWorksheet("Invoices"); const invTotal = rowWhere(inv, 1, "Total");
     expect(calc.get("Cost by Project and Card", `D${total}`)).toBeCloseTo(calc.get("Invoices", `Q${invTotal}`), 3);
