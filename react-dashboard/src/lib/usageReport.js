@@ -1,8 +1,8 @@
 import { computeAmountVat } from "./fuelInvoice";
-import { invoiceProject, isProjectName } from "./invoiceProject";
+import { SUPERVISOR_GROUP, invoiceProject } from "./invoiceProject";
 
 export const NO_VALUE = "—";
-// PetroApp invoices the shared rule cannot place: one row per use type + fuel, never one per card.
+// Invoices the shared rule cannot place: one row per use type + fuel, never one per card.
 export const NOT_MAPPED = "Not mapped";
 
 export const COLUMNS = [
@@ -128,21 +128,21 @@ export function incompleteCount(rows, selectedBranches) {
   return n;
 }
 
-// The project a row belongs to.
-//   PetroApp: the ONE rule every wallet page uses (invoiceProject.js): LH Use -> ADM, then the
-//     card / branch mapping (resolver, on the invoice date), then a branch that is itself a
-//     project; not placed -> "Not mapped".  So the same invoice has the same project here as on
-//     Consumption, Cost and Accounting (decided 21 Dec).
+// The project a row belongs to: one of the 7 projects, "Supervisor cards" (one row per use
+// type + fuel, never one per card) or "Not mapped".
+//   PetroApp: the ONE rule every wallet page uses (invoiceProject.js), so the same invoice has
+//     the same project here as on Consumption, Cost and Accounting.
 //   Other providers (no mapping): only these use types, as before (#18) -- GBE Vehicle: the
-//     invoice's branch; LH use: always ADM; every other use type: "—".
-// Never a card or branch code, for any provider.
+//     invoice's branch, by the same rule; LH use: always ADM; every other use type: "—".
 export function projectFor(use, branch, { source = null, date = null, resolver = null } = {}) {
   if (String(source ?? "").trim() === "PetroApp") return invoiceProject({ branch, useType: use, date }, resolver).project || NOT_MAPPED;
   const u = String(use ?? "").trim().toLowerCase();
-  if (u === "gbe vehicle") return blank(branch) === NO_VALUE ? NO_VALUE : isProjectName(branch) ? blank(branch) : NOT_MAPPED;
+  if (u === "gbe vehicle") return blank(branch) === NO_VALUE ? NO_VALUE : invoiceProject({ branch, useType: use }).project || NOT_MAPPED;
   if (u === "lh use") return "ADM";
   return NO_VALUE;
 }
+// natural order: the projects, then the supervisor cards, then not mapped
+const projectRank = (p) => (p === NOT_MAPPED ? 2 : p === SUPERVISOR_GROUP ? 1 : 0);
 
 export const MISSING_TIPS = { use: "Use type is missing", fuel: "Type of fuel is missing", branch: "Branch is missing" };
 
@@ -187,8 +187,7 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
     const branch = blank(r.branch);
     const source = blank(r.data_source), use = blank(r.use_type), fuel = blank(r.fuel_type);
     const project = projectFor(r.use_type, r.branch, { source: r.data_source, date: r.entry_date, resolver });
-    const pkey = project.toLowerCase();   // "fdp" and "FDP" are one project, as on the wallet pages
-    const key = (byBranch ? [source, branch, use, pkey, fuel] : [source, use, pkey, fuel]).join("|");
+    const key = (byBranch ? [source, branch, use, project, fuel] : [source, use, project, fuel]).join("|");
     let g = groups.get(key);
     if (!g) groups.set(key, g = { type: "row", source, branch: byBranch ? branch : undefined, use, project, fuel, count: 0, amount: 0, vat: 0, cost: 0, prevCount: 0, prevCost: 0, missing: [] });
     const cost = Number(r.cost) || 0;
@@ -221,8 +220,7 @@ export function buildReport(rows, { byBranch, selectedBranches, search = "", sor
   const order = (key) => (sort?.key === key ? cmpBy(key) : natural(key));
   const rowCmp = (a, b) => {
     if (sort && !["source", "branch"].includes(sort.key)) return cmpBy(sort.key)(a, b);
-    // "Not mapped" comes after the real projects
-    return natural("use")(a, b) || natural("fuel")(a, b) || (a.project === NOT_MAPPED) - (b.project === NOT_MAPPED) || natural("project")(a, b);
+    return natural("use")(a, b) || natural("fuel")(a, b) || projectRank(a.project) - projectRank(b.project) || natural("project")(a, b);
   };
 
   const bySource = new Map();

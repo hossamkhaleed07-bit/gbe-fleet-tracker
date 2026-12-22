@@ -18,8 +18,8 @@ const ROWS = [
   inv({ entry_date: "2026-11-20", cost: 100, branch: "FDP" }),                     // before the 30-day window
   inv({ entry_date: "2026-12-01", cost: 200, branch: "FDP" }),
   inv({ entry_date: "2026-12-01", cost: 50.125, branch: "JDL Van" }),
-  inv({ entry_date: "2026-12-05", cost: 80, branch: "GBE-CRD-23", use_type: "DA Use", status: "Being Processed", nid: "2000000001" }),
-  inv({ entry_date: "2026-12-12", cost: 40, branch: "gbe-crd-23 ", use_type: "SUP Use", status: "" }),   // same card, other spelling
+  inv({ entry_date: "2026-12-05", cost: 80, branch: "GBE-CRD-4", use_type: "DA Use", status: "Being Processed", nid: "2000000001" }),
+  inv({ entry_date: "2026-12-12", cost: 40, branch: "gbe-crd-4 ", use_type: "SUP Use", status: "" }),   // same card, other spelling
   inv({ entry_date: "2026-12-14", cost: 30, branch: "Supervisor" }),
   inv({ entry_date: "2026-12-15", cost: 25, branch: "" }),
   inv({ entry_date: "2026-12-16", cost: 60, branch: "ADM" }),
@@ -27,13 +27,13 @@ const ROWS = [
 ];
 const all = prepareInvoices(ROWS);
 const services = prepareServices([
-  { id: "s1", invoice_date: "2026-12-03", receipt_number: "R1", total: 115, subtotal: 100, vat: 15, project: "FDP", card: "GBE-CRD-23", service_type: "oil_change" },
+  { id: "s1", invoice_date: "2026-12-03", receipt_number: "R1", total: 115, subtotal: 100, vat: 15, project: "FDP", card: "GBE-CRD-4", service_type: "oil_change" },
   { id: "s2", invoice_date: "2026-12-10", receipt_number: "R2", total: 46, subtotal: 40, vat: 6, project: "", card: "", service_type: "repair" },
   { id: "s3", invoice_date: "2026-12-11", receipt_number: "R3", total: 999, subtotal: 999, vat: 0, project: "ADM", card: "", service_type: "repair" },  // voided
 ], [], [{ invoice_id: "s3", reason: "wrong" }]);
 const CURRENT = [
   { branch_key: "fdp", branch: "FDP", project: "FDP" }, { branch_key: "adm", branch: "ADM", project: "ADM" },
-  { branch_key: "jdl van", branch: "JDL Van", project: "JDL" }, { branch_key: "lms", branch: "LMS", project: "LMS" },
+  { branch_key: "jdl van", branch: "JDL Van", project: "JDL Van" }, { branch_key: "lms", branch: "LMS", project: "LMS" },
 ];
 const CTX = { today: "2026-12-19", loadedTo: "2026-12-18", openingDate: "2026-11-01" };
 
@@ -93,8 +93,8 @@ describe("totals", () => {
     expect(m.month).toBeCloseTo(m.avg * 30, 9);
   });
   it("one card row per card, whatever the spelling; services go to their own card", () => {
-    const crd = m.byCard.rows.find(r => r.key === "gbe-crd-23");
-    expect(crd).toMatchObject({ name: "GBE-CRD-23", fuel: 120, services: 115 });
+    const crd = m.byCard.rows.find(r => r.key === "gbe-crd-4");
+    expect(crd).toMatchObject({ name: "GBE-CRD-4", fuel: 120, services: 115 });
   });
   it("highest first", () => {
     for (const t of [m.byCard, m.byProject]) for (let k = 1; k < t.rows.length; k++) expect(t.rows[k - 1].total).toBeGreaterThanOrEqual(t.rows[k].total);
@@ -107,7 +107,7 @@ describe("by card: cards only", () => {
   it("has no branch, Supervisor or empty rows", () => {
     expect(m.byCard.rows.length).toBeGreaterThan(0);
     for (const r of m.byCard.rows) expect(r.name).toMatch(/^GBE-CRD-\d+$/);
-    expect(m.byCard.rows.map(r => r.key)).toEqual(["gbe-crd-23"]);
+    expect(m.byCard.rows.map(r => r.key)).toEqual(["gbe-crd-4"]);
   });
   it("everything else is one line, not a row: cards + not on a card = the wallet", () => {
     expect(m.offCard).toMatchObject({ fuel: 200 + 50.125 + 30 + 25 + 60, services: 46, count: 6, serviceCount: 1 });
@@ -120,7 +120,7 @@ describe("by project: every invoice once, no \"No project\" row", () => {
   const w = consumptionWindow("this-month", CTX);
   const m = consumptionModel({ all, services, window: w, resolver: projectResolver({ current: CURRENT }) });
   it("rows are real projects only", () => {
-    expect(m.byProject.rows.map(r => r.name).sort()).toEqual(["ADM", "FDP", "JDL", "LMS"]);
+    expect(m.byProject.rows.map(r => r.name).sort()).toEqual(["ADM", "FDP", "JDL Van", "LMS"]);
   });
   it("every invoice is in exactly one project or in the not-mapped list", () => {
     const counted = [...m.byProject.rows, ...m.notMapped.list].reduce((x, r) => x + r.count + r.serviceCount, 0);
@@ -131,13 +131,13 @@ describe("by project: every invoice once, no \"No project\" row", () => {
   it("unmapped cards and branches are listed, biggest first, with their amount", () => {
     expect(m.allMapped).toBe(false);
     expect(m.notMapped.list.map(r => [r.name, r.kind, r.total])).toEqual([
-      ["GBE-CRD-23", "card", 120], ["", "service", 46], ["Supervisor", "other", 30], ["", "other", 25],
+      ["GBE-CRD-4", "card", 120], ["", "service", 46], ["Supervisor", "other", 30], ["", "other", 25],
     ]);
     expect(m.notMapped.total).toBe(221);
     expect(m.byProject.totals.total + m.notMapped.total).toBeCloseTo(m.total, 9);
   });
   it("once everything is mapped, the projects total = the wallet total", () => {
-    const mapped = [...CURRENT, { branch_key: "gbe-crd-23", branch: "GBE-CRD-23", project: "ADM" },
+    const mapped = [...CURRENT, { branch_key: "gbe-crd-4", branch: "GBE-CRD-4", project: "ADM" },
       { branch_key: "supervisor", branch: "Supervisor", project: "ADM" }, { branch_key: "", branch: "", project: "FDP" }];
     const svc = services.filter(x => x.project);   // a service always has a project (068)
     const full = consumptionModel({ all, services: svc, window: w, resolver: projectResolver({ current: mapped }) });
@@ -148,8 +148,8 @@ describe("by project: every invoice once, no \"No project\" row", () => {
     const ps = periodSummary(statementOf(), w.from, w.to, CTX.loadedTo);
     expect(full.total).toBeCloseTo(ps.spent - 46, 9);   // the same rows as the wallet (s2 left out here)
   });
-  it("JDL Van goes to JDL through the mapping; services by their own project", () => {
-    expect(m.byProject.rows.find(r => r.key === "jdl").fuel).toBe(50.125);
+  it("JDL Van is its own project; services by their own project", () => {
+    expect(m.byProject.rows.find(r => r.key === "jdl van").fuel).toBe(50.125);
     expect(m.byProject.rows.find(r => r.key === "fdp")).toMatchObject({ fuel: 200, services: 115 });
   });
 });
@@ -164,13 +164,13 @@ describe("card / branch -> project: 066 now, 074 later", () => {
     expect(rows(b)).toEqual(rows(a));
     expect(b.source).toBe("periods");
   });
-  it("a card moved with a date splits by invoice date (GBE-CRD-23: ADM, then FDP from 10 Dec)", () => {
+  it("a card moved with a date splits by invoice date (GBE-CRD-4: ADM, then FDP from 10 Dec)", () => {
     const periods = [...CURRENT.map(c => ({ ...c })),
-      { branch_key: "gbe-crd-23", project: "ADM", valid_from: null, valid_to: "2026-12-09" },
-      { branch_key: "gbe-crd-23", project: "FDP", valid_from: "2026-12-10", valid_to: null }];
+      { branch_key: "gbe-crd-4", project: "ADM", valid_from: null, valid_to: "2026-12-09" },
+      { branch_key: "gbe-crd-4", project: "FDP", valid_from: "2026-12-10", valid_to: null }];
     const r = projectResolver({ periods });
-    expect(r.of("GBE-CRD-23", "2026-12-05")).toBe("ADM");
-    expect(r.of("gbe-crd-23 ", "2026-12-12")).toBe("FDP");
+    expect(r.of("GBE-CRD-4", "2026-12-05")).toBe("ADM");
+    expect(r.of("gbe-crd-4 ", "2026-12-12")).toBe("FDP");
     expect(r.of("GBE-CRD-99", "2026-12-12")).toBeNull();
     const m = consumptionModel({ all, services, window: w, resolver: r });
     expect(m.byProject.rows.find(x => x.key === "adm").fuel).toBe(60 + 80);
@@ -251,7 +251,7 @@ describe("a row's daily chart", () => {
   it("one value per day of the window", () => {
     const w = consumptionWindow("this-month", CTX);
     const m = consumptionModel({ all, services, window: w, resolver: projectResolver({ current: CURRENT }) });
-    const d = rowDaily(m.byCard.rows.find(r => r.key === "gbe-crd-23"), w);
+    const d = rowDaily(m.byCard.rows.find(r => r.key === "gbe-crd-4"), w);
     expect(d).toHaveLength(18);
     expect(d.reduce((s, x) => s + x.total, 0)).toBe(235);
   });
@@ -354,6 +354,6 @@ describe("Excel report: Consumption & Budget", () => {
     expect(c3.get("Summary", `B${t3}`)).toBeCloseTo(b2.model.total, 3);
     expect(wb3.getWorksheet("Daily").getRow(4).values).not.toContain(NOT_MAPPED);
     const notes = []; S3.eachRow(r => { const x = r.getCell(1).value; if (typeof x === "string") notes.push(x); });
-    expect(notes.join(" ")).toContain("Every invoice is placed in a project.");
+    expect(notes.join(" ")).toContain("Every invoice is in a project or on a supervisor card.");
   });
 });

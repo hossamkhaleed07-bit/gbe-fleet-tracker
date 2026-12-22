@@ -32,7 +32,7 @@ describe("date presets", () => {
 describe("classifying", () => {
   it.each([
     ["GBE-CRD-23", "card"], ["gbe-crd-4 ", "card"], ["GBE-CRD-1", "card"],
-    ["Supervisor", "other"], ["management", "other"], ["G B E-2", "other"], ["G  B E-2", "other"], ["", "other"], [null, "other"],
+    ["Supervisor", "other"], ["management", "other"], ["G B E-2", "card"], ["G  B E-2", "card"], ["", "other"], [null, "other"],
     ["FDP", "project"], ["JDL Van", "project"], ["LMS", "project"], ["ADM", "project"], ["LH", "project"], ["GBE-CRD", "project"], ["GBE-CRD-4A", "project"],
   ])("Branch %j -> %s", (b, cls) => expect(branchClass(b)).toBe(cls));
 
@@ -97,12 +97,12 @@ describe("cost tables", () => {
   });
   it("each project and card is its own row, card spellings merged", () => {
     expect(v.projects.map(p => [p.branch, p.total, p.company, p.advances])).toEqual([["FDP", 150, 100, 50]]);
-    expect(v.cards).toHaveLength(1);
-    expect(v.cards[0]).toMatchObject({ card: "GBE-CRD-23", total: 210, sup: 80, da: 100, otherUse: 30, open: 140, settled: 40, count: 4 });
+    expect(v.cards.map(c => [c.card, c.total, c.unclassified])).toEqual([["GBE-CRD-2", 15, 15], ["GBE-CRD-23", 210, 0]]);   // "G B E-2" is GBE-CRD-2
+    expect(v.cards[1]).toMatchObject({ card: "GBE-CRD-23", total: 210, sup: 80, da: 100, otherUse: 30, open: 140, settled: 40, count: 4 });
   });
-  it("other: Supervisor, Management, G B E-2 and empty, with unclassified kept apart", () => {
-    expect(v.other.branches.map(b => b.branch).sort()).toEqual(["", "G B E-2", "Management"]);
-    expect(v.other).toMatchObject({ total: 35, company: 20, unclassified: 15, advances: 0 });
+  it("other: Supervisor, Management and empty", () => {
+    expect(v.other.branches.map(b => b.branch).sort()).toEqual(["", "Management"]);
+    expect(v.other).toMatchObject({ total: 20, company: 20, unclassified: 0, advances: 0 });
   });
   it("a card's people: supervisor first, then drivers, then other use", () => {
     const rows = cardPeople(NOV, "GBE-CRD-23");

@@ -1,15 +1,16 @@
-// Map cards / branches to projects: every Branch value on the PetroApp invoices (cards
-// GBE-CRD-n, project branches, Supervisor / empty) with its project, unmapped first.  An admin
-// types the project and saves (066 petroapp_set_branch_project: admin only, every change
-// logged); everyone else reads.  066 has no dates: a mapping counts for all of a branch's
-// invoices, old ones too (074 adds dated periods).  Opened from the Consumption page's banner.
+// Map cards / branches to projects: every Branch value on the PetroApp invoices with its
+// project, unmapped first.  Supervisor cards and Branches that are a project themselves are
+// fixed (invoiceProject.js) and only shown; for the rest an admin picks one of the PROJECTS and
+// saves (066 petroapp_set_branch_project: admin only, every change logged); everyone else reads.
+// 066 has no dates: a mapping counts for all of a branch's invoices, old ones too (074 adds
+// dated periods).  Opened from the Consumption page's banner.
 import { useEffect, useMemo, useState } from "react";
 import { Save, TriangleAlert } from "lucide-react";
 import { useLang } from "../../contexts/LanguageContext";
 import { useToast } from "../../contexts/ToastContext";
 import { fmtDate, fmtMoney, petroWalletErrorMessage } from "../../lib/petroWallet";
 import { branchClass, loadBranchMapping, normBranch, setBranchProject } from "../../lib/petroWalletData";
-import { isProjectName } from "../../lib/invoiceProject";
+import { PROJECTS, branchKey, isSupervisorCard, projectName } from "../../lib/invoiceProject";
 import { DetailHead, Empty, useWallet } from "./shared";
 
 const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -17,7 +18,7 @@ const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 export default function PetroWalletMapping() {
   const { t, lang } = useLang();
   const { showToast } = useToast();
-  const { isAdmin, services, reloadMapping } = useWallet();
+  const { isAdmin, all, reloadMapping } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.map.${key}`, vars);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
@@ -32,27 +33,23 @@ export default function PetroWalletMapping() {
   }
   useEffect(() => { load(); }, []);
 
-  // project names already in use (mapping + service invoices), so a new one is spelled the same
-  const names = useMemo(() => {
-    const set = new Map();
-    for (const x of [...(rows || []).map(r => r.project), ...(services || []).map(s => s.project)]) {
-      const n = clean(x); if (isProjectName(n) && !set.has(n.toLowerCase())) set.set(n.toLowerCase(), n);
-    }
-    return [...set.values()].sort((a, b) => a.localeCompare(b, "en"));
-  }, [rows, services]);
+  // Branches with invoices the shared rule cannot place (the same ones as the page's warning)
+  const notPlaced = useMemo(() => new Set((all || []).filter(i => !i.project).map(i => branchKey(i.branch))), [all]);
 
   if (error) return <><DetailHead title={k("title")} back="consumption" noRange /><section className="pw-check bad"><TriangleAlert size={18} /><span>{petroWalletErrorMessage(t, error)}</span></section></>;
   if (!rows) return <><DetailHead title={k("title")} back="consumption" noRange /><Empty>{t("petroWallet.loading")}</Empty></>;
 
-  // a card / branch code saved as the project is not a project: still not mapped
-  const unmapped = rows.filter(r => !isProjectName(clean(r.project)));
+  // fixed: a supervisor card or a project itself; its saved mapping, if any, is not used
+  const fixed = (r) => (isSupervisorCard(r.branch) ? k("supervisorCard") : projectName(r.branch));
+  const saved = (r) => clean(r.project);
+  const unmapped = rows.filter(r => !fixed(r) && !projectName(r.project) && notPlaced.has(r.branch_key));
+  const ignored = rows.filter(r => fixed(r) && saved(r) && (isSupervisorCard(r.branch) || projectName(saved(r)) !== projectName(r.branch)));   // "JDL" on JDL Van is the same project
   const shown = onlyUnmapped && unmapped.length ? unmapped : rows;
-  const changed = rows.filter(r => r.branch_key in edits && clean(edits[r.branch_key]) !== clean(r.project));
-  const codes = changed.filter(r => clean(edits[r.branch_key]) && !isProjectName(edits[r.branch_key]));   // refused
-  const remapped = changed.filter(r => isProjectName(clean(r.project)));   // already had a project: its history moves too
+  const changed = rows.filter(r => r.branch_key in edits && clean(edits[r.branch_key]) !== saved(r));
+  const remapped = changed.filter(r => !fixed(r) && projectName(r.project));   // already had a project: its history moves too
 
   async function save() {
-    if (!changed.length || codes.length || saving) return;
+    if (!changed.length || saving) return;
     setSaving(true);
     let done = 0;
     for (const r of changed) {
@@ -70,7 +67,7 @@ export default function PetroWalletMapping() {
     <>
       <DetailHead title={k("title")} sub={k("sub")} back="consumption" noRange>
         {isAdmin && (
-          <button type="button" className="btn btn-primary" onClick={save} disabled={!changed.length || codes.length > 0 || saving}>
+          <button type="button" className="btn btn-primary" onClick={save} disabled={!changed.length || saving}>
             <Save size={15} /> {saving ? k("saving") : k("save", { n: changed.length })}
           </button>
         )}
@@ -80,8 +77,8 @@ export default function PetroWalletMapping() {
         <TriangleAlert size={18} />
         <span>{unmapped.length ? k("unmappedCount", { n: unmapped.length }) : k("allMapped")} · {k("noDates")}</span>
       </section>
-      {codes.length > 0 && (
-        <section className="pw-check bad"><TriangleAlert size={18} /><span>{k("notAProject", { names: codes.map(r => clean(edits[r.branch_key])).join(", ") })}</span></section>
+      {ignored.length > 0 && (
+        <section className="pw-check warn"><TriangleAlert size={18} /><span>{k("ignoredCount", { n: ignored.length, names: ignored.map(r => `${normBranch(r.branch)} → ${saved(r)}`).join(", ") })}</span></section>
       )}
       {remapped.length > 0 && (
         <section className="pw-check bad"><TriangleAlert size={18} /><span>{k("remapWarn", { names: remapped.map(r => normBranch(r.branch) || k("empty")).join(", ") })}</span></section>
@@ -115,11 +112,24 @@ export default function PetroWalletMapping() {
                       <td className="num-cell">{fmtMoney(r.sar)}</td>
                       <td className="pw-hide-sm pw-nowrap">{r.last_invoice ? fmtDate(r.last_invoice, lang) : "—"}</td>
                       <td>
-                        {isAdmin ? (
-                          <input className="pw-map-input" list="pw-map-projects" value={v} maxLength={40} placeholder={k("placeholder")}
+                        {fixed(r) ? (
+                          <>
+                            <span className={isSupervisorCard(r.branch) ? "muted" : undefined}>{fixed(r)}</span>
+                            {ignored.includes(r) && (
+                              <span className="pw-age">
+                                {dirty ? k("clearing") : k("ignored", { project: saved(r) })}{" "}
+                                {isAdmin && !dirty && <button type="button" className="pw-link" onClick={() => setEdits(x => ({ ...x, [r.branch_key]: "" }))}>{k("clear")}</button>}
+                              </span>
+                            )}
+                          </>
+                        ) : isAdmin ? (
+                          <select className="pw-map-input" value={projectName(v) || ""}
                             aria-label={k("projectFor", { branch: normBranch(r.branch) || k("empty") })}
-                            onChange={e => setEdits(x => ({ ...x, [r.branch_key]: e.target.value }))} />
-                        ) : (clean(r.project) || <span className="muted">{k("placeholder")}</span>)}
+                            onChange={e => setEdits(x => ({ ...x, [r.branch_key]: e.target.value }))}>
+                            <option value="">{k("placeholder")}</option>
+                            {PROJECTS.map(n => <option key={n} value={n}>{n}</option>)}
+                          </select>
+                        ) : (projectName(r.project) || <span className="muted">{k("placeholder")}</span>)}
                         {r.updated_by_email && clean(r.project) && <span className="pw-age">{k("by", { who: r.updated_by_email, date: fmtDate(String(r.updated_at).slice(0, 10), lang) })}</span>}
                       </td>
                     </tr>
@@ -127,7 +137,6 @@ export default function PetroWalletMapping() {
                 })}
               </tbody>
             </table>
-            <datalist id="pw-map-projects">{names.map(n => <option key={n} value={n} />)}</datalist>
           </div>
         )}
       </section>
