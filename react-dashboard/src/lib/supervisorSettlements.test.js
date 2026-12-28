@@ -16,6 +16,12 @@ const row = (over = {}, invoice = {}) => ({
 const unsent = (id, state, over = {}, invoice = {}) => ({ invoice_id: id, state, problem: null, supervisor_id: "a", supervisor_name: "Test A", supervisor_active: true, card: "GBE-CRD-9", driver_name: null,
   invoice: { invoice_number: `U-${id}`, entry_date: "2026-12-28", cost: 10.1, ...invoice }, ...over });
 
+describe("the months to choose from", () => {
+  it("from the first card held to this month, newest first; this month when there are no cards", () => {
+    expect(S.monthsOf([{ valid_from: "2027-01-05" }, { valid_from: "2026-11-30" }], "2027-02-01")).toEqual(["2027-02-01", "2027-01-01", "2026-12-01", "2026-11-01"]);
+    expect(S.monthsOf([], "2026-12-28")).toEqual(["2026-12-01"]);
+  });
+});
 describe("the list", () => {
   const REVIEW = [
     row({ invoice_id: "s1", directory_state: "found", directory_name: "KNOWN DRIVER", proposed_use_type: "DA Use" }, { entry_date: "2026-12-30" }),

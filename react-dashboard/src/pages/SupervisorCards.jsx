@@ -7,9 +7,10 @@ import CardDifferences from "../components/CardDifferences";
 import { AccountDialog, CardDialog, MoveCardDialog, SupervisorDialog } from "../components/SupervisorDialogs";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
+import MonthUsed from "../components/MonthUsed";
 import { useSettlementText } from "../hooks/useSettlementText";
-import { accountState, cardCode, cardDifferences, cardMark, fmtAt, heldOn, loadAccountLog, loadCards, loadExceptions, loadStartDate, loadSupervisors } from "../lib/supervisorSettlements";
-import { fmtDate, riyadhToday } from "../lib/petroWallet";
+import { accountState, cardCode, cardDifferences, cardMark, fmtAt, heldOn, loadAccountLog, loadCards, loadExceptions, loadMonth, loadStartDate, loadSupervisors, monthsOf, settlementError } from "../lib/supervisorSettlements";
+import { fmtDate, fmtMonth, riyadhToday } from "../lib/petroWallet";
 import "../wallet.css";
 import "../supervisor.css";
 
@@ -33,6 +34,15 @@ export default function SupervisorCards() {
   }, [version, isAdmin]);
 
   const today = riyadhToday();
+  const [month, setMonth] = useState(() => `${today.slice(0, 7)}-01`);
+  const [used, setUsed] = useState({ month: null, error: null, by: {} });      // on its own: without 079 the page still works
+  useEffect(() => {
+    if (!isAdmin) return undefined;
+    let live = true;
+    loadMonth(month).then(({ data: rows, error }) => { if (live) setUsed({ month, error, by: Object.fromEntries((rows || []).map(r => [r.supervisor_id, r])) }); });
+    return () => { live = false; };
+  }, [month, version, isAdmin]);
+  const usedReady = used.month === month && !used.error;
   const names = useMemo(() => Object.fromEntries(data.supervisors.map(s => [s.id, s.full_name])), [data.supervisors]);
   const diff = useMemo(() => cardDifferences(data.cards, data.exceptions, today, data.startDate), [data.cards, data.exceptions, today, data.startDate]);
   if (!isAdmin) return <Navigate to="/overview" replace />;
@@ -56,10 +66,15 @@ export default function SupervisorCards() {
         <>
           <CardDifferences diff={diff} />
           <section className="svs-card">
-            <header><h3>{t("cards.supervisors")}</h3>{data.supervisors.length > 0 && <p>{t("cards.supervisorsSub", { n: data.supervisors.length })}</p>}</header>
+            <header><h3>{t("cards.supervisors")}</h3>{data.supervisors.length > 0 && <><p>{t("cards.supervisorsSub", { n: data.supervisors.length })}</p>
+              <label className="svs-month">{t("cards.month")}<select value={month} onChange={(e) => setMonth(e.target.value)}>
+                {monthsOf(data.cards, today).map(m => <option key={m} value={m}>{fmtMonth(+m.slice(0, 4), +m.slice(5, 7), lang)}</option>)}</select></label></>}</header>
+            {data.supervisors.length > 0 && (used.month === month && used.error
+              ? <p className="svs-note warn split" role="alert">{t(settlementError(used.error).key === "NOT_INSTALLED" ? "cards.usedNotInstalled" : "cards.usedFailed")} <button type="button" onClick={reload}>{t("retry")}</button></p>
+              : <p className="svs-soft">{t("cards.usedSub")}</p>)}
             {data.supervisors.length === 0 ? <p className="svs-empty">{t("cards.noSupervisors")}</p> : (
               <div className="svs-scroll"><table className="svs-table">
-                <thead><tr><th>{t("cards.name")}</th><th>{t("cards.nid")}</th><th>{t("cards.cardsHeld")}</th><th>{t("cards.account")}</th><th /></tr></thead>
+                <thead><tr><th>{t("cards.name")}</th><th>{t("cards.nid")}</th><th>{t("cards.cardsHeld")}</th><th>{t("cards.used")}</th><th>{t("cards.account")}</th><th /></tr></thead>
                 <tbody>{data.supervisors.map(s => {
                   const state = accountState(s);
                   const mine = data.cards.filter(c => c.supervisor_id === s.id && (heldOn(c, today) || c.valid_from > today));
@@ -71,6 +86,7 @@ export default function SupervisorCards() {
                       <td>{mine.length === 0 ? <span className="svs-soft">{t("cards.noCard")}</span> : mine.map(c => (
                         <div key={c.id}><span dir="ltr">{cardCode(c.card_no)}</span>{c.valid_from > today && <span className="svs-soft"> {t("cards.upcoming", { date: fmtDate(c.valid_from, lang) })}</span>}</div>
                       ))}</td>
+                      <td className="svs-used">{usedReady ? <MonthUsed used={used.by[s.id]} /> : <span className="svs-soft">{used.error ? "—" : "…"}</span>}</td>
                       <td><span className={`svs-pill ${STATE_PILL[state]}`}>{t(`cards.state.${state}`)}</span></td>
                       <td><div className="svs-row-actions">
                         <button type="button" onClick={() => setDialog({ type: "card", supervisor: s })}>{t("cards.give")}</button>

@@ -1,4 +1,4 @@
-// Supervisor Settlements (077, 078): what supervisors proposed for the PetroApp invoices of their
+// Supervisor Settlements (077-079): what supervisors proposed for the PetroApp invoices of their
 // cards, for an admin to approve, return or close; the invoices nobody has sent, to look at; and
 // the supervisors and their cards.  Every write goes through 077's functions.  Pure functions are tested in
 // supervisorSettlements.test.js.
@@ -55,6 +55,18 @@ export const loadStartDate = async () => {
   const { data, error } = await sb.from("supervisor_portal_settings").select("start_date").single();
   return { data: data?.start_date || "", error };
 };
+// 079: each supervisor's fuel total for the calendar month of a day; one with no invoices has no row
+export const loadMonth = (month) => sb.rpc("supervisor_admin_month", { p_month: month });
+// the months to choose from, newest first: from the first card held to today's
+export function monthsOf(cards, today) {
+  const first = cards.reduce((d, c) => (c.valid_from < d ? c.valid_from : d), today).slice(0, 7), months = [];
+  for (let y = +today.slice(0, 4), m = +today.slice(5, 7); ; m -= 1) {
+    if (m === 0) { m = 12; y -= 1; }
+    const ym = `${y}-${String(m).padStart(2, "0")}`;
+    if (ym < first) return months;
+    months.push(`${ym}-01`);
+  }
+}
 export const loadExceptions = () => pages(() => sb.rpc("supervisor_admin_exceptions", {}).order("entry_date").order("invoice_id"));
 export const loadSupervisors = () => pages(() => sb.from("supervisors")
   .select("id,full_name,nid,user_id,is_active,must_change_password,password_set_at,created_at").order("full_name").order("id"));

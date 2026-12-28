@@ -24,6 +24,10 @@ export const TEXT = {
       tabs: { all: "الكل", todo: "للإكمال", review: "مراجعة", returned: "معادة", approved: "معتمدة" },
       empty: "لا توجد فواتير هنا.", emptyAll: "لا توجد فواتير على بطاقتك حتى الآن.", noMatch: "لا توجد نتائج مطابقة.", admin: "الإدارة:",
     },
+    month: {
+      label: "استهلاك الشهر", title: "استهلاك {month}:", sar: "ريال", sup_use: "استخدامي", da_use: "المناديب", not_completed: "لم تكتمل", other: "استخدام آخر",
+      previous: "الشهر السابق", current: "الشهر الحالي", failed: "تعذّر تحميل الإجمالي.", noCard: "لم تكن لديك بطاقة مسجّلة في هذا الشهر.",
+    },
     tag: { todo: "للإكمال", review: "قيد المراجعة", returned: "معادة للتصحيح", approved: "معتمدة", office: "أكملتها الإدارة", closed: "أغلقتها الإدارة" },
     invoice: {
       complete: "إكمال الفاتورة", returned: "معادة للتصحيح", details: "تفاصيل الفاتورة", vat: "شامل ضريبة", number: "رقم الفاتورة", date: "التاريخ", card: "البطاقة", fuel: "نوع الوقود",
@@ -74,6 +78,10 @@ export const TEXT = {
       hello: "Hello {name}", noCard: "No card is registered to you", search: "Search by invoice number", date: "Date", from: "From", to: "To", clear: "Clear",
       tabs: { all: "All", todo: "To do", review: "In review", returned: "Returned", approved: "Approved" },
       empty: "No invoices here.", emptyAll: "No invoices on your card yet.", noMatch: "No matching invoices.", admin: "Office:",
+    },
+    month: {
+      label: "Monthly fuel", title: "{month} fuel:", sar: "SAR", sup_use: "My use", da_use: "Drivers", not_completed: "Not completed", other: "Other use",
+      previous: "Previous month", current: "This month", failed: "The total couldn't be loaded.", noCard: "No card was registered to you in this month.",
     },
     tag: { todo: "To complete", review: "In review", returned: "Returned", approved: "Approved", office: "Completed by the office", closed: "Closed by the office" },
     invoice: {
