@@ -1,5 +1,6 @@
 {
   "redirects": [
-    { "source": "/form", "destination": "/form/", "permanent": false }
+    { "source": "/form", "destination": "/form/", "permanent": false },
+    { "source": "/supervisor-portal", "destination": "/supervisor-portal/", "permanent": false }
   ]
 }

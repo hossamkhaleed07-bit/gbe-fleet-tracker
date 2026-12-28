@@ -1,0 +1,11 @@
+# Only for deploying the Edge Functions of the supervisor portal (see functions/README.ar.md).
+# The gateway's own token check is off because it can't be right for all three: sign-in is for
+# signed-out visitors, and the other two ask Supabase Auth who is calling, in their code.
+[functions.supervisor-login]
+verify_jwt = false
+
+[functions.supervisor-password]
+verify_jwt = false
+
+[functions.supervisor-accounts]
+verify_jwt = false
