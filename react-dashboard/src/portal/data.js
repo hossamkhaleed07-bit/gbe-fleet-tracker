@@ -1,4 +1,4 @@
-// The portal's data: 077's four supervisor functions and two Edge Functions, nothing else.
+// The portal's data: the supervisor functions of 077 and 078 and two Edge Functions, nothing else.
 // Pure functions are tested in portal.test.js.
 import { STORAGE_KEY, sb } from "./client";
 
@@ -26,6 +26,8 @@ export async function loadInvoices() {
   }
 }
 export const loadHistory = (id) => rpc("supervisor_portal_history", { p_invoice: id });
+// nid null = the one he sent on this invoice.  -> data.state (078), with data.name when found
+export const loadDriverName = (id, nid) => rpc("supervisor_portal_driver_name", { p_invoice: id, p_nid: nid });
 // -> data.saved, or data.warning when the NID isn't in the driver list (nothing saved then)
 export const submit = (invoice, { use, nid, note }, acceptUnknownNid) => rpc("supervisor_portal_submit", {
   p_invoice: invoice.invoice_id, p_use_type: use, p_nid: use === "SUP Use" ? null : nid, p_note: note.trim() || null,

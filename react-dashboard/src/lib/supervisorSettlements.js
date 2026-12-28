@@ -1,6 +1,6 @@
-// Supervisor Settlements (077): what supervisors proposed for the PetroApp invoices of their
-// cards, for an admin to approve, return or close; and the supervisors and their cards.
-// Every write goes through 077's functions.  Pure functions are tested in
+// Supervisor Settlements (077, 078): what supervisors proposed for the PetroApp invoices of their
+// cards, for an admin to approve, return or close; the invoices nobody has sent, to look at; and
+// the supervisors and their cards.  Every write goes through 077's functions.  Pure functions are tested in
 // supervisorSettlements.test.js.
 import { sb } from "./supabase";
 import { SUPERVISOR_CARDS, branchLabel } from "./invoiceProject";
@@ -9,7 +9,6 @@ import { SETTLEMENTS_CHANGED, WAITING } from "./supervisorPending";
 
 export { fmtAt, nidDigits, nidOk } from "./settlementFormat";
 
-export const START_DATE = "2026-12-29";
 const PAGE = 1000;
 const s = (v) => String(v ?? "").trim();
 const cents = (v) => Math.round(Number(v || 0) * 1000);
@@ -43,6 +42,19 @@ async function pages(query) {
   }
 }
 export const loadReview = () => pages(() => sb.rpc("supervisor_admin_review", {}).order("submitted_at").order("settlement_id"));
+// 078: every supervisor-card invoice from the start date that nobody sent, in one answer
+export const loadUnsent = async () => { const { data, error } = await sb.rpc("supervisor_admin_unsent"); return { data: data || [], error }; };
+// Unsent first: an invoice sent in between is then in both, and mergeRows() keeps the sent one.
+export async function loadAll() {
+  const u = await loadUnsent();
+  const r = u.error ? u : await loadReview();
+  return { data: r.error ? [] : mergeRows(r.data, u.data), error: r.error };
+}
+// the first invoice date of the portal: a setting, changed on live without a release
+export const loadStartDate = async () => {
+  const { data, error } = await sb.from("supervisor_portal_settings").select("start_date").single();
+  return { data: data?.start_date || "", error };
+};
 export const loadExceptions = () => pages(() => sb.rpc("supervisor_admin_exceptions", {}).order("entry_date").order("invoice_id"));
 export const loadSupervisors = () => pages(() => sb.from("supervisors")
   .select("id,full_name,nid,user_id,is_active,must_change_password,password_set_at,created_at").order("full_name").order("id"));
@@ -53,8 +65,8 @@ export const loadAccountLog = () => sb.from("supervisor_account_log")
 export const loadHistory = (invoiceId) => sb.from("supervisor_settlement_history")
   .select("id,action,version,proposed_use_type,proposed_nid,note,at,by_supervisor,by_email").eq("invoice_id", invoiceId).order("id");
 // PetroApp invoices with no Status since the start date: not an advance yet, whoever completes them
-export const loadUnclassified = () => pages(() => sb.from("fuel_invoice_records").select("id,entry_date,cost,internal_number,branch")
-  .eq("data_source", "PetroApp").gte("entry_date", START_DATE).or("status.is.null,status.eq.").order("id"));
+export const loadUnclassified = (startDate) => pages(() => sb.from("fuel_invoice_records").select("id,entry_date,cost,internal_number,branch")
+  .eq("data_source", "PetroApp").gte("entry_date", startDate).or("status.is.null,status.eq.").order("id"));
 
 // ---------------------------------------------------------------------------
 // Actions
@@ -94,22 +106,61 @@ export async function functionError(error) {
 // The list
 // ---------------------------------------------------------------------------
 export const isWaiting = (r) => WAITING.includes(r.status);
+export const NO_FILTERS = { q: "", status: "all", supervisor: "", card: "", from: "", to: "" };
+// In the order an admin deals with them.  hidden: no supervisor sees it.
+export const GROUPS = ["waiting", "hidden", "returned", "not_sent", "approved", "office", "closed"];
+export const PILL = { submitted: "blue", resubmitted: "purple", returned: "red", approved: "green", closed: "grey", not_sent: "orange", hidden: "red", office: "grey" };
+export const groupOf = (r) => (isWaiting(r) ? "waiting" : r.status);
+const FINISHED = ["approved", "office", "closed"];
+
+// submitted ones (077) and unsent ones (078) as one list, waiting first
+export function mergeRows(review, unsent) {
+  const sent = new Set(review.map(r => r.invoice_id));
+  const rows = [...review, ...unsent.filter(u => !sent.has(u.invoice_id)).map(({ state, ...u }) => ({ ...u, status: state, flags: [] }))];
+  const day = (r) => s(invoiceOf(r).entry_date);
+  return rows.map((r, i) => ({ r, i, g: GROUPS.indexOf(groupOf(r)) })).sort((a, b) => a.g - b.g
+    || (isWaiting(a.r) ? a.i - b.i                              // as loaded: the longest waiting first
+      : (FINISHED.includes(a.r.status) ? -1 : 1) * day(a.r).localeCompare(day(b.r)))      // to do: oldest first;  finished: newest first
+    || a.i - b.i).map(x => x.r);
+}
+// -> { state: found, name } | missing | no_name | none
+export function driverOf(r) {
+  if (!r.settlement_id) return r.driver_name ? { state: "found", name: r.driver_name } : { state: "none" };
+  if (r.proposed_use_type === "SUP Use") return { state: "found", name: r.supervisor_name };
+  return r.directory_state === "found" ? { state: "found", name: r.directory_name } : { state: r.directory_state };
+}
 // the settlement's own invoice values: the invoice may be deleted, its copy stays
 export const invoiceOf = (r) => r.invoice || r.original || {};
-export const riyadhDay = (at) => (at ? new Date(new Date(at).getTime() + 3 * 3600000).toISOString().slice(0, 10) : "");
 
-export function filterReview(rows, { q = "", status = "waiting", supervisor = "", card = "", date = "" } = {}) {
+export function filterRows(rows, filters = {}) {
+  const { q, status, supervisor, card, from, to } = { ...NO_FILTERS, ...filters };
   const find = s(q).replace(/^#/, "").toLowerCase();
   return rows.filter(r =>
-    (status === "all" || (status === "waiting" ? isWaiting(r) : r.status === status))
+    (status === "all" || groupOf(r) === status)
     && (!supervisor || r.supervisor_id === supervisor)
     && (!card || r.card === card)
-    && (!date || riyadhDay(r.submitted_at) === date)
-    && (!find || [invoiceOf(r).invoice_number, r.proposed_nid, invoiceOf(r).nid].some(v => s(v).toLowerCase().includes(find))));
+    && (!from || invoiceOf(r).entry_date >= from) && (!to || invoiceOf(r).entry_date <= to)
+    && (!find || [invoiceOf(r).invoice_number, r.proposed_nid, invoiceOf(r).nid, driverOf(r).name].some(v => s(v).toLowerCase().includes(find))));
+}
+// how many of each status the other filters leave
+export function statusCounts(rows, filters) {
+  const n = { all: 0, ...Object.fromEntries(GROUPS.map(g => [g, 0])) };
+  for (const r of filterRows(rows, { ...filters, status: "all" })) { n.all += 1; n[groupOf(r)] += 1; }
+  return n;
+}
+// Not sent yet, by supervisor, for the chosen invoice dates; the most first.
+export function unsentBySupervisor(rows, { from = "", to = "" } = {}) {
+  const m = new Map();
+  for (const r of filterRows(rows, { status: "not_sent", from, to })) {
+    if (!m.has(r.supervisor_id)) m.set(r.supervisor_id, { id: r.supervisor_id, name: r.supervisor_name, active: r.supervisor_active, list: [] });
+    m.get(r.supervisor_id).list.push(r);
+  }
+  return [...m.values()].map(({ list, ...x }) => ({ ...x, invoices: list.length, total: sumCost(list, r => r.invoice.cost) }))
+    .sort((a, b) => b.invoices - a.invoices || b.total - a.total || a.name.localeCompare(b.name));
 }
 export const reviewOptions = (rows) => ({
-  supervisors: [...new Map(rows.map(r => [r.supervisor_id, r.supervisor_name]))].sort((a, b) => a[1].localeCompare(b[1])),
-  cards: [...new Set(rows.map(r => r.card))].sort((a, b) => cardNo(a) - cardNo(b)),
+  supervisors: [...new Map(rows.filter(r => r.supervisor_id).map(r => [r.supervisor_id, r.supervisor_name]))].sort((a, b) => a[1].localeCompare(b[1])),
+  cards: [...new Set(rows.map(r => r.card).filter(Boolean))].sort((a, b) => cardNo(a) - cardNo(b)),
 });
 // Why approval would be refused, so the button says it first; null = it can be approved.
 export function approvalBlock(r) {
@@ -138,9 +189,9 @@ export const cardMark = (n) => (PROJECT_CARDS.has(n) ? "project" : LISTED.has(n)
 
 // supervisor_cards decides who sees an invoice; SUPERVISOR_CARDS is for the project reports.
 // Where the two differ, so an admin can fix one of them.
-export function cardDifferences(cards, exceptions, day) {
+export function cardDifferences(cards, exceptions, day, startDate = "") {
   // before the start date a card that will be held then counts as held
-  const on = day < START_DATE ? START_DATE : day;
+  const on = day < startDate ? startDate : day;
   const held = new Set(cards.filter(c => heldOn(c, on)).map(c => c.card_no));
   const nobody = [...LISTED].filter(n => !held.has(n)).sort((a, b) => a - b);
   const waiting = exceptions.filter(e => e.problem === "no_holder" && nobody.includes(cardNo(e.card)));
