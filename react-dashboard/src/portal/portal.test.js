@@ -41,6 +41,16 @@ describe("errors", () => {
     expect(await D.functionError(http(502, "<html>"))).toEqual({ code: "FAILED" });
   });
 });
+describe("the month's total", () => {
+  it("this month and the one before, across a new year", () => {
+    expect([D.monthStart("2026-12-28"), D.monthStart("2026-12-28", true), D.monthStart("2027-01-31", true)]).toEqual(["2026-12-01", "2026-11-01", "2026-12-01"]);
+    expect([D.fmtMonth("2026-12-01", "ar"), D.fmtMonth("2026-12-01", "en")]).toEqual(["ديسمبر", "December"]);
+  });
+  it("whether he held a card in that month, so that no card isn't shown as zero", () => {
+    const cards = [{ card: "GBE-CRD-9", from: "2026-12-15", to: "2027-01-10" }];
+    expect(["2026-11-01", "2026-12-01", "2027-01-01", "2027-02-01"].map(m => D.heldInMonth(cards, m))).toEqual([false, true, true, false]);
+  });
+});
 describe("words", () => {
   const keys = (o, p = "") => Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [p + k] : keys(v, `${p}${k}.`)));
   it("the same in both languages, and one for every error the supervisor can meet", async () => {

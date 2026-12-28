@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { TABS, counts, currentCards, firstName, fmtDay, kind, money, riyadhToday, visible } from "./data";
 import { useText } from "./i18n";
+import MonthTotal from "./MonthTotal";
 import { LOGO, LangButton, Money } from "./ui";
 
-export default function Invoices({ me, rows, filters, setFilters, error, onRetry, onLeave }) {
+export default function Invoices({ me, rows, filters, setFilters, error, onRetry, onLeave, onRefused }) {
   const { t, lang, errorText } = useText();
   const { tab, q, from, to } = filters;
   const [dates, setDates] = useState(!!(from || to));
@@ -21,6 +22,7 @@ export default function Invoices({ me, rows, filters, setFilters, error, onRetry
           </div>
           <button type="button" className="sp-pill" onClick={onLeave}>{t("signOut")}</button>
         </div>
+        <MonthTotal cards={me.cards} fresh={rows} onRefused={onRefused} />
         <div className="sp-tabs">
           {TABS.map(id => (
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => set({ tab: id })}><b>{count[id]}</b><span>{t(`list.tabs.${id}`)}</span></button>

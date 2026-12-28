@@ -1,4 +1,4 @@
-// The portal's data: the supervisor functions of 077 and 078 and two Edge Functions, nothing else.
+// The portal's data: the supervisor functions of 077, 078 and 079 and two Edge Functions, nothing else.
 // Pure functions are tested in portal.test.js.
 import { STORAGE_KEY, sb } from "./client";
 
@@ -26,6 +26,8 @@ export async function loadInvoices() {
   }
 }
 export const loadHistory = (id) => rpc("supervisor_portal_history", { p_invoice: id });
+// his total for this month or the one before (079): totals and counts, no invoices
+export const loadMonth = (previous) => rpc("supervisor_portal_month", { p_previous: previous });
 // nid null = the one he sent on this invoice.  -> data.state (078), with data.name when found
 export const loadDriverName = (id, nid) => rpc("supervisor_portal_driver_name", { p_invoice: id, p_nid: nid });
 // -> data.saved, or data.warning when the NID isn't in the driver list (nothing saved then)
@@ -81,6 +83,10 @@ export function firstName(name) {
 export const money = (v) => Number(v || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const fmtDay = (day, lang, year = true) => (day ? new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB",
   { day: "numeric", month: "long", ...(year && { year: "numeric" }), timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`)) : "—");
+export const fmtMonth = (day, lang) => new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { month: "long", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
+// the first day of today's month, or of the one before
+export const monthStart = (today, previous = false) => new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - (previous ? 2 : 1), 1)).toISOString().slice(0, 10);
+export const heldInMonth = (cards, month) => cards.some(c => c.from.slice(0, 7) <= month.slice(0, 7) && (!c.to || c.to >= month));
 export const fmtTime = (at, lang) => new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB",
   { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Riyadh" }).format(new Date(at));
 export const riyadhToday = () => new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);

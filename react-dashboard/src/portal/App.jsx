@@ -101,5 +101,5 @@ function Portal({ temporary, onLeave, onChanged }) {
   if (error && !rows) return <Trouble error={error} onRetry={load} onLeave={() => onLeave()} />;
   if (!me || !rows) return <Loading />;
   if (route) return <Invoice key={route.id} me={me} row={rows.find(r => r.invoice_id === route.id)} confirm={route.confirm} onRefused={refused} onSent={sent} reload={load} />;
-  return <Invoices me={me} rows={rows} filters={filters} setFilters={setFilters} error={error} onRetry={load} onLeave={() => onLeave()} />;
+  return <Invoices me={me} rows={rows} filters={filters} setFilters={setFilters} error={error} onRetry={load} onLeave={() => onLeave()} onRefused={refused} />;
 }

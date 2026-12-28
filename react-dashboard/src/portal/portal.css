@@ -33,6 +33,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 /* cards and forms */
 .sp-login { margin: -32px 16px 0; background: #fff; border-radius: 26px; padding: 26px 20px 22px; display: flex; flex-direction: column; gap: 18px; box-shadow: 0 18px 44px rgba(26, 44, 37, 0.12); }
+.sp-month { padding: 12px 14px; border-radius: 16px; background: rgba(255, 255, 255, 0.08); display: grid; gap: 6px; font-size: 14px; line-height: 1.6; }
+.sp-month p { margin: 0; min-width: 0; } .sp-month b { font-size: 18px; } .sp-month-sum { white-space: nowrap; } .sp-month button { flex: none; min-height: 36px; padding: 0 4px; border: 0; background: none; color: #c9d6cf; font-size: 13px; font-weight: 600; text-decoration: underline; }
+.sp-month-parts { display: flex; flex-wrap: wrap; gap: 0 16px; color: #c9d6cf; } .sp-top .sp-month-parts bdi { color: #fff; font-size: 14px; font-weight: 600; } .sp-month-note { color: #c9d6cf; }
 .sp-foot { margin: auto 32px 28px; padding-top: 28px; font-size: 13px; line-height: 1.7; color: var(--soft); text-align: center; }
 .sp-body { flex: 1; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
 .sp-card { background: #fff; border-radius: 20px; padding: 18px; }
