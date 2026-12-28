@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { sb } from "../lib/supabase";
 import { cacheClearAll } from "../lib/fuelInvoiceCache";
+import { isPortalAccount } from "../lib/portalAccount";
 
 const AuthContext = createContext(null);
 
@@ -42,18 +43,28 @@ function scopeFromSession(sess) {
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(undefined); // undefined = loading, null = logged out
+  const [portalRefused, setPortalRefused] = useState(false); // a supervisors' portal account tried to open the dashboard
   const roleRefreshTriedRef = useRef(false);
   // Derived from the session on every change, so it can't lag behind it (and is
   // "no access" until the session is known).
   const scope = useMemo(() => scopeFromSession(session), [session]);
 
   useEffect(() => {
-    sb.auth.getSession().then(({ data }) => {
-      setSession(data.session || null);
-    });
-    const { data: sub } = sb.auth.onAuthStateChange((_event, sess) => {
-      setSession(sess);
-    });
+    // Every session comes through here, so a portal account never becomes a dashboard session.
+    // "local" ends only this session: the portal keeps its own, under its own storage key.
+    const accept = (sess) => {
+      if (isPortalAccount(sess)) {
+        setPortalRefused(true);
+        setSession(null);
+        // outside the callback: supabase-js holds a lock while it runs
+        setTimeout(() => { sb.auth.signOut({ scope: "local" }).catch(() => {}); }, 0);
+        return;
+      }
+      if (sess) setPortalRefused(false);
+      setSession(sess || null);
+    };
+    sb.auth.getSession().then(({ data }) => accept(data.session));
+    const { data: sub } = sb.auth.onAuthStateChange((_event, sess) => accept(sess));
     return () => sub.subscription.unsubscribe();
   }, []);
 
@@ -68,7 +79,9 @@ export function AuthProvider({ children }) {
   }, [session]);
 
   async function login(email, password) {
-    const { error } = await sb.auth.signInWithPassword({ email, password });
+    setPortalRefused(false);
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if (!error && isPortalAccount(data?.session)) return { portalAccount: true };
     return error;
   }
 
@@ -78,7 +91,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, ...scope, login, logout, loading: session === undefined }}>
+    <AuthContext.Provider value={{ session, ...scope, portalRefused, login, logout, loading: session === undefined }}>
       {children}
     </AuthContext.Provider>
   );

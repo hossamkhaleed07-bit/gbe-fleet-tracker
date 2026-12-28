@@ -4,7 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 
 export default function Login() {
-  const { login } = useAuth();
+  const { login, portalRefused } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -18,6 +18,7 @@ export default function Login() {
     setError("");
     const err = await login(email, password);
     setBusy(false);
+    if (err?.portalAccount) return;   // portalRefused shows the message
     if (err) { setError(t("login.failedPrefix") + err.message); return; }
     navigate("/overview");
   }
@@ -41,6 +42,7 @@ export default function Login() {
             <input type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
           </div>
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? t("login.submitBusy") : t("login.submit")}</button>
+          {portalRefused && !error && <div id="login-error" role="alert" style={{ display: "block" }}>{t("login.portalRefused")}</div>}
           {error && <div id="login-error" style={{ display: "block" }}>{error}</div>}
         </form>
       </div>

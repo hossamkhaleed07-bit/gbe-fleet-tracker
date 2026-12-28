@@ -5,13 +5,14 @@ import { notifyNavigated } from "../lib/viewTransition";
 import {
   LayoutDashboard, FileText, FolderOpen, CalendarDays, GitCompareArrows, MapPin, TrendingUp, Gauge,
   Truck, IdCard, Fuel, ThumbsUp, TriangleAlert, RefreshCw, Globe, LogOut, ChevronDown, Menu, ClipboardList,
-  Receipt, BarChart3, Droplets, Sun, Moon, Wallet, Contact,
+  Receipt, BarChart3, Droplets, Sun, Moon, Wallet, Contact, UserCheck,
 } from "lucide-react";
 import { useTheme } from "../contexts/ThemeContext";
 import { useAuth } from "../contexts/AuthContext";
 import { useDashboard } from "../contexts/DataContext";
 import { useLang } from "../contexts/LanguageContext";
 import { useFuelInsights } from "../hooks/useFuelInsights";
+import { useSupervisorPending } from "../hooks/useSupervisorPending";
 import BranchSwitcher from "./BranchSwitcher";
 import { WALLET_060_ENABLED } from "../lib/wallet";
 
@@ -27,6 +28,7 @@ export default function Layout() {
   const canManageFleet = isAdmin || isFleetManager;
   const canSeeFuel = canManageFleet || !!currentUserProject;
   const { pendingCount, conflictCount } = useFuelInsights();
+  const supervisorPending = useSupervisorPending(isAdmin);
 
   const FUEL_LINKS = [
     { to: "/fuel-approver", icon: <Fuel size={17} />, label: t("fuel.navApprover"), key: "fuel-approver", badge: pendingCount },
@@ -53,12 +55,13 @@ export default function Layout() {
     { to: "/fuel-invoice/wallet", icon: <Wallet size={17} />, label: t("wallet.nav"), key: "fuel-invoice-wallet" },
     { to: "/fuel-invoice/petroapp-wallet", icon: <Fuel size={17} />, label: t("petroWallet.nav"), key: "fuel-invoice-petroapp-wallet", adminOrFleet: true },
     { to: "/fuel-invoice/da-directory", icon: <Contact size={17} />, label: t("daDirectory.nav"), key: "fuel-invoice-da-directory", adminOrFleet: true },
+    { to: "/fuel-invoice/supervisor-settlements", icon: <UserCheck size={17} />, label: t("supervisorSettlements.nav"), key: "fuel-invoice-supervisor-settlements", adminOnly: true, badge: supervisorPending },
   ];
   // A viewer sees only the read-only wallet in this group; the PetroApp wallet (066)
   // is for the admin and the fleet manager only.
   const visibleFuelInvoiceLinks = isViewer ? FUEL_INVOICE_LINKS.filter(l => l.key === "fuel-invoice-wallet")
-    : FUEL_INVOICE_LINKS.filter(l => !l.adminOrFleet || isAdmin || isFleetManager);
-  // the PetroApp wallet has detail pages below its own path
+    : FUEL_INVOICE_LINKS.filter(l => (l.adminOnly ? isAdmin : !l.adminOrFleet || isAdmin || isFleetManager));
+  // the PetroApp wallet and Supervisor Settlements have pages below their own path
   const onPage = (to) => location.pathname === to || location.pathname.startsWith(`${to}/`);
   const isOnFuelInvoicePage = FUEL_INVOICE_LINKS.some(l => onPage(l.to));
   const [fiOpen, setFiOpen] = useState(isOnFuelInvoicePage);
@@ -136,7 +139,7 @@ export default function Layout() {
     ...PROJECT_PERFORMANCE_LINKS.map(l => ({ ...l, section: t("layout.navProjectPerformance") })),
     ...FUEL_INVOICE_LINKS.map(l => ({ ...l, section: "Fuel & Invoice Management" })),
   ];
-  const currentLink = allLinks.find(l => l.to === location.pathname) || allLinks.find(l => l.key === "fuel-invoice-petroapp-wallet" && onPage(l.to));
+  const currentLink = allLinks.find(l => l.to === location.pathname) || allLinks.find(l => ["fuel-invoice-petroapp-wallet", "fuel-invoice-supervisor-settlements"].includes(l.key) && onPage(l.to));
 
   // Quick-access pills in the hero bar (the full list lives in the side rail).
   const byKey = Object.fromEntries(allLinks.map(l => [l.key, l]));
@@ -226,6 +229,7 @@ export default function Layout() {
             <div>
               <button type="button" className="side-link side-group-toggle" onClick={() => setFiOpen(o => !o)}>
                 <span className="ic"><Receipt size={17} /></span> <span className="side-label">Fuel & Invoice Management</span>
+                {!!supervisorPending && !fiOpen && <span className="side-badge">{supervisorPending}</span>}
                 <span className={"side-group-chevron" + (fiOpen ? " open" : "")}><ChevronDown size={15} /></span>
               </button>
               {fiOpen && (
@@ -233,6 +237,7 @@ export default function Layout() {
                   {visibleFuelInvoiceLinks.filter(l => WALLET_060_ENABLED || l.key !== "fuel-invoice-wallet").map(link => (
                     <TransitionNavLink key={link.key} to={{ pathname: link.to, search }} className={({ isActive }) => "side-link side-sublink" + (isActive ? " active" : "")}>
                       <span className="ic">{link.icon}</span> <span className="side-label">{link.label}</span>
+                      {!!link.badge && <span className="side-badge">{link.badge}</span>}
                     </TransitionNavLink>
                   ))}
                 </div>

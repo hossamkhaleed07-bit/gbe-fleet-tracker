@@ -1,6 +1,7 @@
 import { WALLET_I18N } from "./i18nWallet";
 import { PETRO_WALLET_I18N } from "./i18nPetroWallet";
 import { DA_DIRECTORY_I18N } from "./i18nDaDirectory";
+import { SUPERVISOR_SETTLEMENTS_I18N } from "./i18nSupervisorSettlements";
 
 export const translations = {
   ar: {
@@ -95,6 +96,7 @@ export const translations = {
       submitBusy: "جارِ الدخول...",
       submit: "دخول",
       failedPrefix: "فشل الدخول: ",
+      portalRefused: "هذا الحساب خاص ببوابة المشرفين، ولا يفتح لوحة التحكم.",
     },
     automaticFuel: {
       breadcrumb: "الوقود التلقائي",
@@ -706,6 +708,7 @@ export const translations = {
     wallet: WALLET_I18N.ar,
     petroWallet: PETRO_WALLET_I18N.ar,
     daDirectory: DA_DIRECTORY_I18N.ar,
+    supervisorSettlements: SUPERVISOR_SETTLEMENTS_I18N.ar,
   },
   en: {
     common: {
@@ -799,6 +802,7 @@ export const translations = {
       submitBusy: "Signing in...",
       submit: "Login",
       failedPrefix: "Login failed: ",
+      portalRefused: "This account is for the supervisors' portal and can't open the dashboard.",
     },
     automaticFuel: {
       breadcrumb: "Automatic Fuel",
@@ -1410,6 +1414,7 @@ export const translations = {
     wallet: WALLET_I18N.en,
     petroWallet: PETRO_WALLET_I18N.en,
     daDirectory: DA_DIRECTORY_I18N.en,
+    supervisorSettlements: SUPERVISOR_SETTLEMENTS_I18N.en,
   },
 };
 

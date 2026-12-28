@@ -1,0 +1,121 @@
+/* Supervisor Settlements (077): the approved look (white cards on the light green page, dark
+   green main button), in the app's own colours so dark mode follows. */
+.svs { display: flex; flex-direction: column; gap: 16px; font-size: 0.94rem; color: var(--text); font-variant-numeric: tabular-nums; }
+.svs:not(.wlt-modal-body) { padding: 18px 14px 0; }
+.svs :is(button, input, select, textarea, a):focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
+.svs h2, .svs h3, .svs p { margin: 0; }
+.svs-soft { color: var(--text-2); font-size: 0.86rem; }
+.svs-good { color: var(--c-green-ink); font-size: 0.86rem; }
+.svs-bad { color: var(--c-red-ink); font-size: 0.86rem; }
+
+.svs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.svs-summary { font-size: 1.05rem; color: var(--text-2); }
+.svs-summary b { color: var(--text); }
+.svs-title { display: flex; flex-direction: column; gap: 4px; }
+.svs-title h2 { font-size: 1.35rem; }
+.svs-back { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 600; text-decoration: none; font-size: 0.86rem; }
+
+.svs-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 20px; box-sizing: border-box; border-radius: 14px; border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.svs-btn:hover:not(:disabled) { background: var(--surface-2); }
+.svs-btn.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+.svs-btn.primary:hover:not(:disabled) { background: var(--accent-strong); filter: brightness(1.12); }
+.svs-btn.danger { background: #a01515; border-color: #a01515; color: #fff; }
+.svs-btn.danger:hover:not(:disabled) { background: #a01515; filter: brightness(1.12); }
+.svs-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.svs-link { background: none; border: 0; padding: 8px 4px; color: var(--text-2); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+
+.svs-note { padding: 12px 18px; border-radius: 18px; line-height: 1.6; }
+.svs-note.bad { background: var(--c-red-bg); color: var(--c-red-ink); }
+.svs-note.warn { background: var(--c-orange-bg); color: var(--c-orange-ink); }
+.svs-note.good { background: var(--c-green-bg); color: var(--c-green-ink); font-weight: 600; }
+.svs-note.split { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.svs-note :is(button, a) { background: none; border: 0; padding: 4px 0; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.svs-periods { color: var(--text-2); font-size: 0.86rem; line-height: 1.8; }
+.svs-periods span { margin-inline-end: 12px; }
+.svs-periods b { color: var(--text); }
+
+.svs-filters { display: flex; flex-wrap: wrap; gap: 10px; }
+.svs-filters label { flex: 1 1 140px; display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--text-2); }
+.svs-filters label.wide { flex: 2 1 220px; }
+.svs-filters :is(input, select) { height: 46px; width: 100%; box-sizing: border-box; padding: 0 14px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 0.94rem; }
+
+.svs-card { background: var(--surface); border-radius: 22px; padding: 20px 22px; min-width: 0; box-sizing: border-box; }
+.svs-card > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 10px; }
+.svs-card > header p { color: var(--text-2); font-size: 0.86rem; }
+.svs-empty { padding: 28px 20px; text-align: center; color: var(--text-2); }
+.svs-card.svs-empty { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+
+.svs-split { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; }
+.svs-list { flex: 3 1 520px; padding: 6px 20px; overflow-x: auto; }
+.svs-detail { flex: 2 1 360px; padding: 22px; display: flex; flex-direction: column; gap: 16px; }
+
+.svs table { width: 100%; border-collapse: collapse; font-size: 0.94rem; }
+.svs :is(th, td) { padding: 14px 8px; text-align: start; border-bottom: 1px solid var(--border-strong); vertical-align: middle; background: none; color: inherit; font-size: inherit; font-weight: inherit; text-transform: none; letter-spacing: 0; box-shadow: none; white-space: normal; }
+.svs thead th { font-size: 0.82rem; font-weight: 500; color: var(--text-2); }
+.svs tbody tr:last-child > * { border-bottom: 0; }
+.svs td small { display: block; font-size: 0.82rem; color: var(--text-2); }
+/* a left-to-right value stays at the start side of its cell */
+:root[dir="rtl"] .svs :is(th, td, small, dd, h2)[dir="ltr"] { text-align: right; }
+.svs .num { font-weight: 600; white-space: nowrap; }
+.svs .nowrap { white-space: nowrap; }
+.svs-list table { min-width: 540px; }
+.svs-list tbody tr { cursor: pointer; }
+.svs-list tbody tr:hover { background: var(--surface-hover); }
+.svs-list tbody tr.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.svs-list tbody th button { background: none; border: 0; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.svs-list tbody tr.on th button { font-weight: 700; }
+
+.svs-pill { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; white-space: nowrap; background: var(--surface-2); color: var(--text-2); }
+.svs-pill.blue { background: var(--c-blue-bg); color: var(--c-blue-ink); }
+.svs-pill.purple { background: var(--c-purple-bg); color: var(--c-purple-ink); }
+.svs-pill.green { background: var(--c-green-bg); color: var(--c-green-ink); }
+.svs-pill.red { background: var(--c-red-bg); color: var(--c-red-ink); }
+.svs-pill.orange { background: var(--c-orange-bg); color: var(--c-orange-ink); }
+.svs-table th .svs-pill { margin-inline-start: 8px; }
+.svs-dot { display: inline-block; width: 8px; height: 8px; margin-inline-start: 8px; border-radius: 50%; background: var(--c-orange-ink); }
+
+.svs-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.svs-detail-head h2 { font-size: 1.2rem; }
+.svs-total { font-size: 1.4rem; font-weight: 700; white-space: nowrap; }
+.svs-total small { font-size: 0.8rem; font-weight: 500; color: var(--text-2); }
+.svs-compare :is(th, td) { padding: 11px 0; padding-inline-end: 8px; }
+.svs-compare tbody th { font-weight: 500; width: 24%; }
+.svs-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
+.svs-facts .wide { grid-column: 1 / -1; }
+.svs-facts dt, .svs-text > span { font-size: 0.82rem; color: var(--text-2); }
+.svs-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.svs-text p, .svs-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.svs-comment { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
+.svs-comment textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 500; line-height: 1.6; resize: vertical; }
+.svs-comment small { font-weight: 500; color: var(--text-2); }
+.svs-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.svs-actions .svs-btn { flex: 1 1 130px; min-height: 50px; border-radius: 16px; }
+.svs-actions .svs-btn.primary, .svs-actions .svs-btn.danger { flex: 2 1 150px; }
+.svs-actions .svs-link { flex: 1 0 100%; text-align: center; }
+.svs-history { border-top: 1px solid var(--border-strong); padding-top: 14px; }
+.svs-history h3 { font-size: 0.94rem; }
+.svs-history ul, .svs-log { list-style: none; margin: 8px 0 0; padding: 0; }
+.svs-history li, .svs-log li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 7px 0; }
+.svs-history li p { flex: 1 0 100%; color: var(--text-2); }
+.svs-history small { color: var(--text-2); }
+.svs-log li { border-bottom: 1px solid var(--border); }
+.svs-log li:last-child { border-bottom: 0; }
+
+.svs-scroll { overflow-x: auto; }
+.svs-table { min-width: 620px; }
+.svs-table tbody th { font-weight: 600; }
+.svs-table tr.past { opacity: 0.6; }
+.svs-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.svs-row-actions button { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer; }
+.svs-row-actions button:hover { background: var(--surface-2); }
+.svs-row-actions button.bad { color: var(--c-red-ink); }
+.svs-password { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.svs-password code { flex: 1 1 200px; padding: 12px 16px; border-radius: 12px; background: var(--surface-2); font-size: 1.15rem; font-weight: 700; letter-spacing: 0.06em; user-select: all; overflow-wrap: anywhere; }
+.svs-password .btn { width: auto; }
+
+@media (max-width: 600px) {
+  .svs-card { padding: 16px; border-radius: 18px; }
+  .svs-list { padding: 4px 12px; }
+  .svs-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

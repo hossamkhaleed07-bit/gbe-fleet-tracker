@@ -17,6 +17,8 @@ import { petroWalletRoutes } from "./pages/petroWallet/routes";
 // Lazy-loaded so each page ships as its own small chunk instead of one huge
 // bundle — keeps individual deployed files well under GitHub's per-request
 // upload limits and speeds up first load (only the visited page downloads).
+const SupervisorSettlements = lazy(() => import("./pages/SupervisorSettlements"));
+const SupervisorCards = lazy(() => import("./pages/SupervisorCards"));
 const Overview = lazy(() => import("./pages/Overview"));
 const Records = lazy(() => import("./pages/Records"));
 const Attendance = lazy(() => import("./pages/Attendance"));
@@ -104,6 +106,8 @@ export default function App() {
                 <Route path="/fuel-invoice/invoices" element={<FuelInvoices />} />
                 <Route path="/fuel-invoice/usage-report" element={<FuelUsageReport />} />
                 <Route path="/fuel-invoice/da-directory" element={<DaDirectory />} />
+                <Route path="/fuel-invoice/supervisor-settlements" element={<SupervisorSettlements />} />
+                <Route path="/fuel-invoice/supervisor-settlements/cards" element={<SupervisorCards />} />
                 <Route path="/fuel-invoice/wallet" element={<WalletOverview />} />
                 <Route path="/fuel-invoice/petroapp-wallet" element={<PetroAppWallet />}>{petroWalletRoutes()}</Route>
                 {/* old addresses keep working */}
