@@ -7,6 +7,8 @@ import { SUPERVISOR_CARDS, branchLabel } from "./invoiceProject";
 import { halfStart } from "./petroWalletData";
 import { SETTLEMENTS_CHANGED, WAITING } from "./supervisorPending";
 
+export { fmtAt, nidDigits, nidOk } from "./settlementFormat";
+
 export const START_DATE = "2026-12-29";
 const PAGE = 1000;
 const s = (v) => String(v ?? "").trim();
@@ -163,12 +165,3 @@ export function unclassifiedByPeriod(invoices, cards) {
 }
 
 export const accountState = (sup) => (!sup.user_id ? "none" : !sup.is_active ? "inactive" : sup.must_change_password ? "first" : "active");
-export const nidDigits = (v) => s(v).replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)).replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/\D/g, "");
-export const nidOk = (v) => nidDigits(v).length === 10;
-
-// "30 ديسمبر 10:12 ص" (Riyadh time, Latin digits as everywhere in the app)
-export function fmtAt(at, lang) {
-  if (!at) return "—";
-  const part = (options) => new Intl.DateTimeFormat(lang === "ar" ? "ar-EG-u-nu-latn" : "en-GB", { ...options, timeZone: "Asia/Riyadh" }).format(new Date(at));
-  return `${part({ day: "numeric", month: "long" })} ${part({ hour: "numeric", minute: "2-digit", hour12: true })}`;
-}
