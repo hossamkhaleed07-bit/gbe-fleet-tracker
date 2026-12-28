@@ -15,6 +15,11 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
       many: "{n} لا تظهر لأي مشرف.",
       showOne: "عرض الفاتورة", showMany: "عرض الفواتير",
     },
+    unsent: {
+      title: "لم تُرسل بعد، حسب المشرف", nobody: "لا يوجد مشرف محدد", cannot: "الحساب متوقف",
+      not_sent: "لم يرسلها المشرف بعد. للعرض فقط.", hidden: "لا تظهر هذه الفاتورة لأي مشرف. للعرض فقط.", office: "استكملتها الإدارة في صفحة Invoices. للعرض فقط.",
+      inactive: "حساب المشرف غير مفعّل، فلا يمكنه إرسالها.",
+    },
     problem: {
       other_nid: "رقم الهوية في User Name مختلف عن حامل البطاقة",
       two_cards: "Internal Number و Branch يشيران إلى بطاقتين مختلفتين",
@@ -35,13 +40,15 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
       project: "بطاقات مشاريع مسجّلة لمشرف: {cards}. وقودها في الأصل تكلفة على الشركة.",
     },
     filters: {
-      search: "بحث", searchHint: "رقم الفاتورة أو الهوية", status: "الحالة", supervisor: "المشرف", allSupervisors: "كل المشرفين",
-      card: "البطاقة", allCards: "كل البطاقات", date: "تاريخ الإرسال",
-      waiting: "بانتظار الاعتماد", returned: "معادة للتصحيح", approved: "معتمدة", closed: "مغلقة", all: "الكل",
+      search: "بحث", searchHint: "رقم الفاتورة أو الهوية أو اسم المندوب", status: "الحالة", supervisor: "المشرف", allSupervisors: "كل المشرفين",
+      card: "البطاقة", allCards: "كل البطاقات", from: "تاريخ الفاتورة من", to: "إلى",
+      waiting: "بانتظار الاعتماد", returned: "معادة للتصحيح", approved: "معتمدة", closed: "مغلقة", all: "الكل", hidden: "لا تظهر لأي مشرف", not_sent: "لم تُرسل بعد", office: "استكملتها الإدارة",
     },
-    status: { submitted: "بانتظار الاعتماد", resubmitted: "أُعيد إرسالها", returned: "معادة للتصحيح", approved: "معتمدة", closed: "مغلقة" },
-    col: { invoice: "الفاتورة", supervisor: "المشرف", use: "الاستخدام", amount: "المبلغ", status: "الحالة" },
-    empty: { waiting: "لا توجد فواتير بانتظار الاعتماد.", none: "لا توجد نتائج مطابقة.", pick: "اختر فاتورة لعرض تفاصيلها.", clear: "مسح الفلاتر" },
+    status: { submitted: "بانتظار الاعتماد", resubmitted: "أُعيد إرسالها", returned: "معادة للتصحيح", approved: "معتمدة", closed: "مغلقة", hidden: "لا تظهر لأي مشرف", not_sent: "لم تُرسل بعد", office: "استكملتها الإدارة" },
+    driver: { missing: "غير موجود في DA Directory", no_name: "بدون اسم في DA Directory" },
+    col: { invoice: "الفاتورة", date: "تاريخ الفاتورة", supervisor: "المشرف", driver: "المندوب", amount: "المبلغ", status: "الحالة" },
+    more: "عرض المزيد ({n})",
+    empty: { all: "لا توجد فواتير على بطاقات المشرفين حتى الآن.", waiting: "لا توجد فواتير بانتظار الاعتماد.", none: "لا توجد نتائج مطابقة.", pick: "اختر فاتورة لعرض تفاصيلها.", clear: "مسح الفلاتر" },
     detail: {
       label: "تفاصيل الفاتورة", sent: "{name}، أُرسلت {at}", field: "البيان", original: "الأصلي", proposed: "المقترح", blank: "فارغ", auto: "يُضاف تلقائيًا",
       ownNid: "رقم المشرف نفسه، يُضاف تلقائيًا",
@@ -68,7 +75,6 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     },
     result: { approved: "تم الاعتماد وتحديث الفاتورة الأصلية.", returned: "أُعيدت إلى المشرف مع تعليقك.", closed: "أُغلق الطلب، ولم تتغيّر الفاتورة الأصلية." },
     event: { submitted: "أرسلها المشرف", resubmitted: "أعاد المشرف إرسالها", returned: "أعادتها الإدارة", approved: "اعتمدتها الإدارة", closed: "أغلقتها الإدارة" },
-    exceptions: { title: "فواتير لا تظهر لأي مشرف", invoice: "الفاتورة", date: "التاريخ", card: "البطاقة", amount: "المبلغ", reason: "السبب", holder: "حامل البطاقة: {name}", close: "إغلاق" },
     cards: {
       title: "المشرفون والبطاقات", back: "العودة إلى التسويات", add: "إضافة مشرف",
       supervisors: "المشرفون", supervisorsSub: "العدد: {n}", noSupervisors: "لم يُسجّل أي مشرف بعد. ابدأ بإضافة مشرف، ثم سلّمه البطاقة.",
@@ -101,7 +107,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     },
     saved: { supervisor: "تم حفظ بيانات المشرف.", card: "تم حفظ البطاقة.", moved: "تم نقل البطاقة.", activated: "تم تفعيل المشرف.", deactivated: "تم إيقاف المشرف." },
     errors: {
-      NOT_INSTALLED: "الصفحة تحتاج إلى تشغيل 077 على قاعدة البيانات أولًا.",
+      NOT_INSTALLED: "الصفحة تحتاج إلى تشغيل 077 و078 على قاعدة البيانات أولًا.",
       UNKNOWN: "تعذّر تنفيذ الطلب. أعد المحاولة.",
       SUP_PORTAL_ADMIN_ONLY: "هذه الصفحة للإدارة فقط.",
       SUP_PORTAL_SETTLEMENT_NOT_FOUND: "الطلب غير موجود. حدّث الصفحة.",
@@ -136,6 +142,11 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     unclassified: "Invoices on supervisors' cards not approved yet, and not counted as advances until then:",
     period: "Period from {from}",
     banner: { one: "1 invoice is not shown to any supervisor: {reason}.", many: "{n} are not shown to any supervisor.", showOne: "Show the invoice", showMany: "Show the invoices" },
+    unsent: {
+      title: "Not sent yet, by supervisor", nobody: "No known supervisor", cannot: "account stopped",
+      not_sent: "The supervisor hasn't sent it yet. View only.", hidden: "No supervisor can see this invoice. View only.", office: "The office completed it on the Invoices page. View only.",
+      inactive: "The supervisor's account isn't active, so they can't send it.",
+    },
     problem: {
       other_nid: "the NID in User Name is not the card holder's",
       two_cards: "Internal Number and Branch name two different cards",
@@ -156,13 +167,15 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
       project: "Project cards recorded for a supervisor: {cards}. Their fuel is normally a company cost.",
     },
     filters: {
-      search: "Search", searchHint: "Invoice number or NID", status: "Status", supervisor: "Supervisor", allSupervisors: "All supervisors",
-      card: "Card", allCards: "All cards", date: "Date sent",
-      waiting: "Waiting for approval", returned: "Returned", approved: "Approved", closed: "Closed", all: "All",
+      search: "Search", searchHint: "Invoice number, NID or driver", status: "Status", supervisor: "Supervisor", allSupervisors: "All supervisors",
+      card: "Card", allCards: "All cards", from: "Invoice date from", to: "To",
+      waiting: "Waiting for approval", returned: "Returned", approved: "Approved", closed: "Closed", all: "All", hidden: "No supervisor sees it", not_sent: "Not sent yet", office: "Completed by the office",
     },
-    status: { submitted: "Waiting for approval", resubmitted: "Sent again", returned: "Returned", approved: "Approved", closed: "Closed" },
-    col: { invoice: "Invoice", supervisor: "Supervisor", use: "Use", amount: "Amount", status: "Status" },
-    empty: { waiting: "No invoices are waiting for approval.", none: "Nothing matches the filters.", pick: "Choose an invoice to see its details.", clear: "Clear filters" },
+    status: { submitted: "Waiting for approval", resubmitted: "Sent again", returned: "Returned", approved: "Approved", closed: "Closed", hidden: "No supervisor sees it", not_sent: "Not sent yet", office: "Completed by the office" },
+    driver: { missing: "Not in DA Directory", no_name: "No name in DA Directory" },
+    col: { invoice: "Invoice", date: "Invoice date", supervisor: "Supervisor", driver: "Driver", amount: "Amount", status: "Status" },
+    more: "Show more ({n})",
+    empty: { all: "No invoices on supervisors' cards yet.", waiting: "No invoices are waiting for approval.", none: "Nothing matches the filters.", pick: "Choose an invoice to see its details.", clear: "Clear filters" },
     detail: {
       label: "Invoice details", sent: "{name}, sent {at}", field: "Field", original: "Original", proposed: "Proposed", blank: "Empty", auto: "Added automatically",
       ownNid: "The supervisor's own, added automatically",
@@ -189,7 +202,6 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     },
     result: { approved: "Approved, and the original invoice is updated.", returned: "Returned to the supervisor with your comment.", closed: "Request closed. The original invoice wasn't changed." },
     event: { submitted: "Sent by the supervisor", resubmitted: "Sent again by the supervisor", returned: "Returned by the office", approved: "Approved by the office", closed: "Closed by the office" },
-    exceptions: { title: "Invoices no supervisor can see", invoice: "Invoice", date: "Date", card: "Card", amount: "Amount", reason: "Reason", holder: "Card holder: {name}", close: "Close" },
     cards: {
       title: "Supervisors and cards", back: "Back to settlements", add: "Add supervisor",
       supervisors: "Supervisors", supervisorsSub: "{n} recorded", noSupervisors: "No supervisors yet. Add a supervisor, then give them their card.",
@@ -222,7 +234,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     },
     saved: { supervisor: "Supervisor saved.", card: "Card saved.", moved: "Card moved.", activated: "Supervisor activated.", deactivated: "Supervisor deactivated." },
     errors: {
-      NOT_INSTALLED: "This page needs 077 to be run on the database first.",
+      NOT_INSTALLED: "This page needs 077 and 078 to be run on the database first.",
       UNKNOWN: "The request failed. Try again.",
       SUP_PORTAL_ADMIN_ONLY: "This page is for admins only.",
       SUP_PORTAL_SETTLEMENT_NOT_FOUND: "The request wasn't found. Reload the page.",

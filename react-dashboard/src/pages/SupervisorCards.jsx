@@ -8,7 +8,7 @@ import { AccountDialog, CardDialog, MoveCardDialog, SupervisorDialog } from "../
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { useSettlementText } from "../hooks/useSettlementText";
-import { accountState, cardCode, cardDifferences, cardMark, fmtAt, heldOn, loadAccountLog, loadCards, loadExceptions, loadSupervisors } from "../lib/supervisorSettlements";
+import { accountState, cardCode, cardDifferences, cardMark, fmtAt, heldOn, loadAccountLog, loadCards, loadExceptions, loadStartDate, loadSupervisors } from "../lib/supervisorSettlements";
 import { fmtDate, riyadhToday } from "../lib/petroWallet";
 import "../wallet.css";
 import "../supervisor.css";
@@ -19,22 +19,22 @@ export default function SupervisorCards() {
   const { isAdmin } = useAuth();
   const { t, lang, errorText } = useSettlementText();
   const { showToast } = useToast();
-  const [data, setData] = useState({ loading: true, error: null, supervisors: [], cards: [], exceptions: [], log: [] });
+  const [data, setData] = useState({ loading: true, error: null, supervisors: [], cards: [], exceptions: [], log: [], startDate: "" });
   const [dialog, setDialog] = useState(null);      // { type, supervisor?, card?, action? }
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
     if (!isAdmin) return undefined;
     let live = true;
-    Promise.all([loadSupervisors(), loadCards(), loadExceptions(), loadAccountLog()]).then(([s, c, e, l]) => {
-      if (live) setData({ loading: false, error: s.error || c.error || e.error || l.error, supervisors: s.data, cards: c.data, exceptions: e.data, log: l.data || [] });
+    Promise.all([loadSupervisors(), loadCards(), loadExceptions(), loadAccountLog(), loadStartDate()]).then(([s, c, e, l, d]) => {
+      if (live) setData({ loading: false, error: s.error || c.error || e.error || l.error || d.error, startDate: d.data, supervisors: s.data, cards: c.data, exceptions: e.data, log: l.data || [] });
     });
     return () => { live = false; };
   }, [version, isAdmin]);
 
   const today = riyadhToday();
   const names = useMemo(() => Object.fromEntries(data.supervisors.map(s => [s.id, s.full_name])), [data.supervisors]);
-  const diff = useMemo(() => cardDifferences(data.cards, data.exceptions, today), [data.cards, data.exceptions, today]);
+  const diff = useMemo(() => cardDifferences(data.cards, data.exceptions, today, data.startDate), [data.cards, data.exceptions, today, data.startDate]);
   if (!isAdmin) return <Navigate to="/overview" replace />;
 
   const reload = () => setVersion(v => v + 1);
@@ -125,8 +125,8 @@ export default function SupervisorCards() {
         </>
       )}
       {dialog?.type === "supervisor" && <SupervisorDialog supervisor={dialog.supervisor} onClose={close} onDone={done} />}
-      {dialog?.type === "card" && <CardDialog supervisor={dialog.supervisor} card={dialog.card} cards={data.cards} names={names} onClose={close} onDone={done} />}
-      {dialog?.type === "move" && <MoveCardDialog card={dialog.card} supervisors={data.supervisors} names={names} onClose={close} onDone={done} />}
+      {dialog?.type === "card" && <CardDialog supervisor={dialog.supervisor} card={dialog.card} cards={data.cards} names={names} startDate={data.startDate} onClose={close} onDone={done} />}
+      {dialog?.type === "move" && <MoveCardDialog card={dialog.card} supervisors={data.supervisors} names={names} startDate={data.startDate} onClose={close} onDone={done} />}
       {dialog?.type === "account" && <AccountDialog action={dialog.action} supervisor={dialog.supervisor} onClose={close} onDone={done} onSaved={reload} />}
     </div>
   );

@@ -2,10 +2,10 @@
 import { useState } from "react";
 import { WalletModal } from "./WalletDialogs";
 import { useSettlementText } from "../hooks/useSettlementText";
-import { START_DATE, accountAction, cardCode, cardMark, cardNo, moveCard, nidOk, saveSupervisor, setCard } from "../lib/supervisorSettlements";
+import { accountAction, cardCode, cardMark, cardNo, moveCard, nidOk, saveSupervisor, setCard } from "../lib/supervisorSettlements";
 import { riyadhToday } from "../lib/petroWallet";
 
-const startDay = () => { const d = riyadhToday(); return d < START_DATE ? START_DATE : d; };
+const startDay = (start) => { const d = riyadhToday(); return d < start ? start : d; };
 
 function Form({ title, onClose, canSave, save, saveLabel, children }) {
   const { t, errorText } = useSettlementText();
@@ -49,10 +49,10 @@ export function SupervisorDialog({ supervisor, onClose, onDone }) {
 }
 
 // card: an existing row to edit; otherwise a new card for supervisor
-export function CardDialog({ supervisor, card, cards, names, onClose, onDone }) {
+export function CardDialog({ supervisor, card, cards, names, startDate, onClose, onDone }) {
   const { t } = useSettlementText();
   const [code, setCode] = useState(card ? cardCode(card.card_no) : "");
-  const [from, setFrom] = useState(card?.valid_from || startDay());
+  const [from, setFrom] = useState(card?.valid_from || startDay(startDate));
   const [to, setTo] = useState(card?.valid_to || "");
   const n = cardNo(code);
   const holder = !card && n ? cards.find(c => c.card_no === n && !c.valid_to) : null;
@@ -74,10 +74,10 @@ export function CardDialog({ supervisor, card, cards, names, onClose, onDone }) 
   );
 }
 
-export function MoveCardDialog({ card, supervisors, names, onClose, onDone }) {
+export function MoveCardDialog({ card, supervisors, names, startDate, onClose, onDone }) {
   const { t } = useSettlementText();
   const [to, setTo] = useState("");
-  const [from, setFrom] = useState(() => (startDay() > card.valid_from ? startDay() : ""));
+  const [from, setFrom] = useState(() => (startDay(startDate) > card.valid_from ? startDay(startDate) : ""));
   return (
     <Form title={`${t("dialog.moveTitle")} · ${cardCode(card.card_no)}`} onClose={onClose} canSave={!!to && !!from && from > card.valid_from}
       save={async () => { const { error } = await moveCard(card.card_no, to, from); if (!error) onDone(t("saved.moved")); return error; }}>

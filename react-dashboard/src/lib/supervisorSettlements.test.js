@@ -13,22 +13,54 @@ const row = (over = {}, invoice = {}) => ({
   submitted_at: "2026-12-30T07:12:00Z", flags: [], changed_fields: [], original: { invoice_number: "900000108", cost: 72 }, invoice: { invoice_number: "900000108", cost: 72, ...invoice }, ...over,
 });
 
+const unsent = (id, state, over = {}, invoice = {}) => ({ invoice_id: id, state, problem: null, supervisor_id: "a", supervisor_name: "Test A", supervisor_active: true, card: "GBE-CRD-9", driver_name: null,
+  invoice: { invoice_number: `U-${id}`, entry_date: "2026-12-28", cost: 10.1, ...invoice }, ...over });
+
 describe("the list", () => {
-  const rows = [row(), row({ settlement_id: "s2", status: "resubmitted", card: "GBE-CRD-22", supervisor_id: "b", supervisor_name: "Test B" }, { invoice_number: "900000101" }),
-    row({ settlement_id: "s3", status: "returned" }), row({ settlement_id: "s4", status: "approved", submitted_at: "2026-12-30T22:30:00Z" }), row({ settlement_id: "s5", status: "closed", invoice: null })];
-  const ids = (f) => S.filterReview(rows, f).map(r => r.settlement_id);
-  it("filters: waiting is both submitted and sent again", () => {
-    expect(ids({})).toEqual(["s1", "s2"]);
-    expect(ids({ status: "returned" })).toEqual(["s3"]);
-    expect(ids({ status: "all" })).toHaveLength(5);
-    expect(ids({ status: "all", supervisor: "b" })).toEqual(["s2"]);
-    expect(ids({ status: "all", card: "GBE-CRD-22" })).toEqual(["s2"]);
-    expect(ids({ q: "#900000101" })).toEqual(["s2"]);
-    expect(ids({ q: "1000000001" })).toEqual(["s1", "s2"]);
-    expect(ids({ status: "closed", q: "900000108" })).toEqual(["s5"]);      // a deleted invoice is found by its copy
+  const REVIEW = [
+    row({ invoice_id: "s1", directory_state: "found", directory_name: "KNOWN DRIVER", proposed_use_type: "DA Use" }, { entry_date: "2026-12-30" }),
+    row({ invoice_id: "s2", status: "resubmitted", card: "GBE-CRD-22", supervisor_id: "b", supervisor_name: "Test B", proposed_use_type: "SUP Use" }, { invoice_number: "900000101", entry_date: "2026-12-29" }),
+    row({ invoice_id: "s3", status: "returned" }, { entry_date: "2026-12-27" }), row({ invoice_id: "s4", status: "approved" }, { entry_date: "2026-12-27" }),
+    row({ invoice_id: "s5", status: "approved" }, { entry_date: "2026-12-31" }), row({ invoice_id: "s6", status: "closed", invoice: null, original: { invoice_number: "900000108", cost: 72, entry_date: "2026-12-28" } })];
+  const UNSENT = [unsent("u1", "not_sent", {}, { entry_date: "2026-12-29" }), unsent("u2", "not_sent", {}, { entry_date: "2026-12-27" }), unsent("u3", "hidden", { problem: "no_holder", supervisor_id: null, supervisor_name: null }),
+    unsent("u4", "office", { driver_name: "OFFICE DRIVER" }), unsent("u5", "not_sent", { supervisor_id: "b", supervisor_name: "Test B", supervisor_active: false }, { cost: 0.2 }), unsent("s1", "not_sent")];
+  const rows = S.mergeRows(REVIEW, UNSENT), ids = (f) => S.filterRows(rows, f).map(r => r.invoice_id);
+  it("waiting first, then what is still to do (oldest first), then the finished (newest first); sent while loading appears once, as sent", () => {
+    expect(ids({})).toEqual(["s1", "s2", "u3", "s3", "u2", "u5", "u1", "s5", "s4", "u4", "s6"]);
+    expect(rows[0].status).toBe("submitted");
   });
-  it("the date sent is the Riyadh day", () => {
-    expect(ids({ status: "all", date: "2026-12-31" })).toEqual(["s4"]);      // 22:30 UTC = 01:30 in Riyadh
+  it("filters by status, supervisor, card, number, NID and driver", () => {
+    expect(ids({ status: "waiting" })).toEqual(["s1", "s2"]);
+    expect(ids({ status: "not_sent", supervisor: "b" })).toEqual(["u5"]);
+    expect(ids({ card: "GBE-CRD-22" })).toEqual(["s2"]);
+    expect(ids({ q: "#900000101" })).toEqual(["s2"]);
+    expect(ids({ q: "1000000001", status: "waiting" })).toEqual(["s1", "s2"]);
+    expect(ids({ q: "known dr" })).toEqual(["s1"]);
+    expect(ids({ status: "closed", q: "900000108" })).toEqual(["s6"]);      // a deleted invoice is found by its copy
+  });
+  it("the date range is on the invoice date, both days included", () => {
+    expect(ids({ from: "2026-12-29", to: "2026-12-30" })).toEqual(["s1", "s2", "u1"]);
+    expect(ids({ to: "2026-12-27" })).toEqual(["s3", "u2", "s4"]);
+  });
+  it("counts follow the other filters, not the status", () => {
+    expect(S.statusCounts(rows, { status: "closed" })).toEqual({ all: 11, waiting: 2, hidden: 1, returned: 1, not_sent: 3, approved: 2, office: 1, closed: 1 });
+    expect(S.statusCounts(rows, { supervisor: "b" })).toMatchObject({ all: 2, waiting: 1, not_sent: 1, approved: 0 });
+  });
+  it("not sent yet by supervisor: count and SAR for the chosen dates, the most first", () => {
+    expect(S.unsentBySupervisor(rows)).toEqual([{ id: "a", name: "Test A", active: true, invoices: 2, total: 20.2 }, { id: "b", name: "Test B", active: false, invoices: 1, total: 0.2 }]);
+    expect(S.unsentBySupervisor(rows, { from: "2026-12-29", status: "closed", q: "x" })).toEqual([{ id: "a", name: "Test A", active: true, invoices: 1, total: 10.1 }]);
+  });
+  it("the driver: directory name, the supervisor himself, the office's, or why there is none", () => {
+    const d = Object.fromEntries(rows.map(r => [r.invoice_id, S.driverOf(r)]));
+    expect([d.s1, d.s2, d.u4, d.u1]).toEqual([{ state: "found", name: "KNOWN DRIVER" }, { state: "found", name: "Test B" }, { state: "found", name: "OFFICE DRIVER" }, { state: "none" }]);
+    expect(S.driverOf(row({ directory_state: "missing", proposed_use_type: "DA Use" }))).toEqual({ state: "missing" });
+  });
+  it("an unsent invoice never counts as waiting and has nothing to approve", () => {
+    for (const r of rows.filter(r => !r.settlement_id)) expect([S.isWaiting(r), r.settlement_id]).toEqual([false, undefined]);
+  });
+  it("only choices that exist", () => expect(S.reviewOptions(rows)).toEqual({ supervisors: [["a", "Test A"], ["b", "Test B"]], cards: ["GBE-CRD-9", "GBE-CRD-22"] }));
+  it("the start date comes from the settings: it is not written in the screens", () => {
+    for (const f of ["./supervisorSettlements.js", "../pages/SupervisorSettlements.jsx", "../pages/SupervisorCards.jsx", "../components/SupervisorDialogs.jsx"]) expect(read(f)).not.toMatch(/2026-12-2\d/);
   });
   it("says before the click why approval would be refused", () => {
     expect(S.approvalBlock(row())).toBeNull();
@@ -57,7 +89,7 @@ describe("cards", () => {
     expect([d.nobodyInvoices, d.nobodyTotal]).toEqual([1, 50.5]);
   });
   it("before the start date, a card held from the start date is not reported", () => {
-    expect(S.cardDifferences([held(9)], [], "2026-12-28").nobody).not.toContain(9);
+    expect(S.cardDifferences([held(9)], [], "2026-12-28", "2026-12-29").nobody).not.toContain(9);
   });
   it("invoices without a status, by half month, supervisors' cards only", () => {
     const inv = (entry_date, internal_number, branch, cost) => ({ entry_date, internal_number, branch, cost });
@@ -92,6 +124,11 @@ describe("accounts", () => {
 describe("messages", () => {
   const paths = (o, p = "") => Object.entries(o).flatMap(([k, v]) => (typeof v === "object" ? paths(v, `${p}${k}.`) : [`${p}${k}`])).sort();
   it("Arabic and English have the same keys", () => expect(paths(I18N.ar)).toEqual(paths(I18N.en)));
+  it("every status has a filter, a label and a colour", () => {
+    for (const g of S.GROUPS) expect(I18N.ar.filters[g], g).toBeTruthy();
+    for (const k of Object.keys(S.PILL)) expect(I18N.ar.status[k], k).toBeTruthy();
+    for (const k of ["not_sent", "hidden", "office"]) expect(I18N.ar.unsent[k], k).toBeTruthy();
+  });
   it("every error an admin function of 077 raises has a message", () => {
     const adminPart = MIGRATION.slice(MIGRATION.indexOf("-- 6) The admin's functions"), MIGRATION.indexOf("-- 8) Sign-in"));
     const raised = new Set([...adminPart.matchAll(/raise exception '(SUP_PORTAL_\w+)'/g)].map(m => m[1]).concat("SUP_PORTAL_ADMIN_ONLY"));

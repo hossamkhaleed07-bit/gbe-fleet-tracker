@@ -35,6 +35,14 @@
 .svs-periods span { margin-inline-end: 12px; }
 .svs-periods b { color: var(--text); }
 
+.svs-late h3 { font-size: 0.86rem; font-weight: 500; color: var(--text-2); margin-bottom: 8px; }
+.svs-late > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.svs-late button { display: flex; flex-direction: column; gap: 2px; padding: 9px 14px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 0.86rem; text-align: start; cursor: pointer; }
+.svs-late button:hover { background: var(--surface-2); }
+.svs-late button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); }
+.svs-late button > span { color: var(--text-2); }
+.svs-late em { font-style: normal; font-weight: 600; color: var(--c-red-ink); }
+
 .svs-filters { display: flex; flex-wrap: wrap; gap: 10px; }
 .svs-filters label { flex: 1 1 140px; display: flex; flex-direction: column; gap: 6px; font-size: 0.82rem; color: var(--text-2); }
 .svs-filters label.wide { flex: 2 1 220px; }
@@ -59,7 +67,9 @@
 :root[dir="rtl"] .svs :is(th, td, small, dd, h2)[dir="ltr"] { text-align: right; }
 .svs .num { font-weight: 600; white-space: nowrap; }
 .svs .nowrap { white-space: nowrap; }
-.svs-list table { min-width: 540px; }
+.svs-list table { min-width: 640px; }
+.svs-list td small { white-space: nowrap; }
+.svs-more { display: block; margin: 6px auto; }
 .svs-list tbody tr { cursor: pointer; }
 .svs-list tbody tr:hover { background: var(--surface-hover); }
 .svs-list tbody tr.on { background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -85,6 +95,7 @@
 .svs-facts .wide { grid-column: 1 / -1; }
 .svs-facts dt, .svs-text > span { font-size: 0.82rem; color: var(--text-2); }
 .svs-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.svs-facts dd small { display: block; color: var(--text-2); }
 .svs-text p, .svs-history p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .svs-comment { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }
 .svs-comment textarea { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); font: inherit; font-weight: 500; line-height: 1.6; resize: vertical; }
@@ -117,5 +128,7 @@
 @media (max-width: 600px) {
   .svs-card { padding: 16px; border-radius: 18px; }
   .svs-list { padding: 4px 12px; }
+  .svs-late > div { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .svs-late button { flex: 0 0 auto; }
   .svs-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

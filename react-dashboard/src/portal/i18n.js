@@ -4,7 +4,7 @@ import { createContext, useContext } from "react";
 export const TEXT = {
   ar: {
     title: "بوابة المشرفين", tagline: "أكمل بيانات فواتير الوقود الخاصة ببطاقتك", other: "English",
-    loading: "جارٍ التحميل…", retry: "إعادة المحاولة", back: "رجوع", signOut: "خروج", show: "إظهار", hide: "إخفاء", blank: "فارغ", none: "لا توجد",
+    loading: "جارٍ التحميل…", retry: "إعادة المحاولة", back: "رجوع", signOut: "خروج", show: "إظهار", hide: "إخفاء", none: "لا توجد",
     login: {
       nid: "رقم الهوية (10 أرقام)", password: "كلمة المرور", go: "دخول", going: "جارٍ الدخول…", forgot: "نسيت كلمة المرور؟ اطلب كلمة جديدة من الإدارة.",
       lockHint: "بعد 5 محاولات غير صحيحة يتوقف الدخول 15 دقيقة.",
@@ -36,9 +36,10 @@ export const TEXT = {
       gone: "هذه الفاتورة غير متاحة.",
     },
     confirm: {
-      title: "تأكيد الإرسال", field: "البيان", now: "الحالي", next: "الجديد", final: "لا يمكنك التعديل بعد الإرسال، إلا إذا أعادت الإدارة الفاتورة.",
+      title: "تأكيد الإرسال", final: "لا يمكنك التعديل بعد الإرسال، إلا إذا أعادت الإدارة الفاتورة.",
       send: "إرسال للمراجعة", sending: "جارٍ الإرسال…", edit: "تعديل",
     },
+    driver: { looking: "جارٍ البحث عن الاسم…", found: "المندوب:", no_name: "موجود في قائمة المناديب بدون اسم.", missing: "غير موجود في قائمة المناديب." },
     warn: { title: "الرقم غير موجود في قائمة المناديب", text: "رقم الهوية {nid} غير موجود في قائمة المناديب. تأكد من الرقم قبل الإرسال.", fix: "تصحيح الرقم", anyway: "إرسال على أي حال" },
     done: { title: "تم إرسال الفاتورة", text: "تجدها في قسم \"مراجعة\" حتى ترد الإدارة.", home: "العودة إلى فواتيري" },
     event: { submitted: "أرسلتها أنت", resubmitted: "أعدت إرسالها", returned: "أعادتها الإدارة", approved: "اعتمدتها الإدارة", closed: "أغلقتها الإدارة" },
@@ -54,7 +55,7 @@ export const TEXT = {
   },
   en: {
     title: "Supervisors' Portal", tagline: "Complete the fuel invoices of your card", other: "العربية",
-    loading: "Loading…", retry: "Try again", back: "Back", signOut: "Sign out", show: "Show", hide: "Hide", blank: "Empty", none: "None",
+    loading: "Loading…", retry: "Try again", back: "Back", signOut: "Sign out", show: "Show", hide: "Hide", none: "None",
     login: {
       nid: "ID number (10 digits)", password: "Password", go: "Sign in", going: "Signing in…", forgot: "Forgot your password? Ask the office for a new one.",
       lockHint: "After 5 wrong attempts, sign-in stops for 15 minutes.",
@@ -86,9 +87,10 @@ export const TEXT = {
       gone: "This invoice isn't available.",
     },
     confirm: {
-      title: "Confirm and send", field: "Field", now: "Current", next: "New", final: "You can't edit it after sending, unless the office returns it.",
+      title: "Confirm and send", final: "You can't edit it after sending, unless the office returns it.",
       send: "Send for review", sending: "Sending…", edit: "Edit",
     },
+    driver: { looking: "Looking up the name…", found: "Driver:", no_name: "In the driver list, without a name.", missing: "Not in the driver list." },
     warn: { title: "Not in the driver list", text: "ID number {nid} isn't in the driver list. Check it before sending.", fix: "Correct it", anyway: "Send anyway" },
     done: { title: "Invoice sent", text: "You'll find it under \"In review\" until the office replies.", home: "Back to my invoices" },
     event: { submitted: "You sent it", resubmitted: "You sent it again", returned: "Returned by the office", approved: "Approved by the office", closed: "Closed by the office" },

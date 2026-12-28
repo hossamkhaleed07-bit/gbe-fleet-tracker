@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { fmtAt, nidDigits, nidOk } from "../lib/settlementFormat";
 import { RELOAD, fmtDay, kind, loadHistory, money, submit } from "./data";
+import { DriverName, hasDriver, useDriver } from "./driver";
 import { useText } from "./i18n";
 import { Alert, Bar, Money, NidField, home } from "./ui";
 
@@ -13,11 +14,13 @@ export default function Invoice({ me, row, confirm, onRefused, onSent, reload })
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const edit = () => { if (confirm) window.history.back(); };
+  const open = !!row && !done && ["todo", "returned"].includes(kind(row));
+  const driver = useDriver(row, draft.nid, open && draft.use === "DA Use", onRefused);
 
   if (!row) return <><Bar title={t("invoice.details")} onBack={home} /><div className="sp-body"><p className="sp-empty">{t("invoice.gone")}</p></div></>;
   const state = kind(row), returned = state === "returned";
   if (done) return <Done />;
-  if (state !== "todo" && !returned) return <Details row={row} state={state} error={error} />;
+  if (state !== "todo" && !returned) return <Details row={row} state={state} error={error} onRefused={onRefused} />;
 
   const mine = draft.use === "SUP Use";
   const change = (c) => { setDraft({ ...draft, ...c }); setBad({}); setError(null); };
@@ -43,7 +46,7 @@ export default function Invoice({ me, row, confirm, onRefused, onSent, reload })
   };
   const nid = (
     <NidField id="driver" label={t(mine ? "invoice.myNid" : "invoice.daNid")} value={mine ? me.nid : draft.nid} readOnly={mine} error={bad.nid} autoComplete="off"
-      hint={returned && !mine ? null : t(mine ? "invoice.myHint" : "invoice.daHint")} wrong={returned && !mine && draft.nid === row.nid} onChange={(v) => change({ nid: nidDigits(v) })} />
+      hint={mine ? t("invoice.myHint") : hasDriver(driver) ? <DriverName driver={driver} /> : returned ? null : t("invoice.daHint")} wrong={returned && !mine && draft.nid === row.nid} onChange={(v) => change({ nid: nidDigits(v) })} />
   );
   const note = (
     <div className="sp-field">
@@ -85,11 +88,10 @@ export default function Invoice({ me, row, confirm, onRefused, onSent, reload })
           <Brief row={row} />
           <div className="sp-card sp-compare">
             <table>
-              <thead><tr><th scope="col">{t("confirm.field")}</th><th scope="col">{t("confirm.now")}</th><th scope="col">{t("confirm.next")}</th></tr></thead>
               <tbody>
-                <tr><th scope="row">{t("invoice.use")}</th><td>{t("blank")}</td><td><UseType use={draft.use} /></td></tr>
-                <tr><th scope="row">{t("invoice.nid")}</th><td>{t("blank")}</td><td><b><bdi dir="ltr">{mine ? me.nid : draft.nid}</bdi></b></td></tr>
-                <tr><th scope="row">{t("invoice.note")}</th><td>{t("blank")}</td><td>{draft.note.trim() ? <b className="sp-wrap">{draft.note.trim()}</b> : t("none")}</td></tr>
+                <tr><th scope="row">{t("invoice.use")}</th><td><UseType use={draft.use} /></td></tr>
+                <tr><th scope="row">{t("invoice.nid")}</th><td><b><bdi dir="ltr">{mine ? me.nid : draft.nid}</bdi></b>{!mine && <DriverName driver={driver} />}</td></tr>
+                <tr><th scope="row">{t("invoice.note")}</th><td>{draft.note.trim() ? <b className="sp-wrap">{draft.note.trim()}</b> : t("none")}</td></tr>
               </tbody>
             </table>
           </div>
@@ -167,8 +169,9 @@ function History({ row }) {
   );
 }
 // Nothing to edit: waiting, approved, closed, or completed by the office.
-function Details({ row, state, error }) {
+function Details({ row, state, error, onRefused }) {
   const { t, errorText } = useText();
+  const driver = useDriver(row, row.nid, row.use_type === "DA Use", onRefused);
   const say = { review: "invoice.inReview", approved: "invoice.approved", closed: "invoice.closed", office: "invoice.office" }[state];
   return (
     <>
@@ -183,7 +186,7 @@ function Details({ row, state, error }) {
             <h2>{t("invoice.sent")}</h2>
             <dl>
               <div><dt>{t("invoice.use")}</dt><dd><UseType use={row.use_type} /></dd></div>
-              <div><dt>{t("invoice.nid")}</dt><dd><bdi dir="ltr">{row.nid}</bdi></dd></div>
+              <div><dt>{t("invoice.nid")}</dt><dd><bdi dir="ltr">{row.nid}</bdi><DriverName driver={driver} /></dd></div>
               <div className="wide"><dt>{t("invoice.note")}</dt><dd className="sp-wrap">{row.note || t("none")}</dd></div>
             </dl>
           </div>
