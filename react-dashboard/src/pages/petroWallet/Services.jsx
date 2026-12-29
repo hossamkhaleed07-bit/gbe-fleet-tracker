@@ -60,7 +60,7 @@ export function ServiceLines({ s }) {
 export default function PetroWalletServices() {
   const { t, lang } = useLang();
   const { showToast } = useToast();
-  const { services, range, isAdmin, openDialog, reload } = useWallet();
+  const { services, range, isAdmin, canEdit, openDialog, reload } = useWallet();
   const [open, setOpen] = useState(() => new Set());
   const [voiding, setVoiding] = useState(null);
   const v = servicesView(services || [], range.from, range.to);
@@ -105,7 +105,7 @@ export default function PetroWalletServices() {
   return (
     <>
       <DetailHead title={t("petroWallet.svc.title")} sub={t("petroWallet.svc.sub")} onExport={exportXlsx} exportDisabled={!v.count}>
-        {isAdmin && <button type="button" className="btn btn-primary pw-export" onClick={() => openDialog("service")}><Plus size={15} /> {t("petroWallet.svc.add")}</button>}
+        {canEdit && <button type="button" className="btn btn-primary pw-export" onClick={() => openDialog("service")}><Plus size={15} /> {t("petroWallet.svc.add")}</button>}
       </DetailHead>
 
       <section className="pw-mini-kpis four">
@@ -139,7 +139,7 @@ export default function PetroWalletServices() {
                         <td className="num-cell"><b>{money3(s.total)}</b></td>
                         <td className="pw-nowrap" onClick={e => e.stopPropagation()}>
                           {s.pdfPath ? <button type="button" className="pw-hero-icon" title={t("petroWallet.svc.openPdf")} aria-label={t("petroWallet.svc.openPdf")} onClick={() => openPdf(s.pdfPath)}><FileText size={15} /></button>
-                            : isAdmin && <label className="pw-hero-icon" title={t("petroWallet.svc.attachPdf")} aria-label={t("petroWallet.svc.attachPdf")}><Paperclip size={15} />
+                            : canEdit && <label className="pw-hero-icon" title={t("petroWallet.svc.attachPdf")} aria-label={t("petroWallet.svc.attachPdf")}><Paperclip size={15} />
                               <input type="file" accept="application/pdf,image/*" hidden onChange={e => attach(s, e.target.files?.[0])} /></label>}
                           {isAdmin && <button type="button" className="pw-hero-icon" title={t("petroWallet.svc.void")} aria-label={t("petroWallet.svc.void")} onClick={() => setVoiding(s)}><Ban size={15} /></button>}
                         </td>

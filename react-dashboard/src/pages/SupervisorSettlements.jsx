@@ -19,7 +19,8 @@ import "../supervisor.css";
 const STEP = 200;      // rows drawn at a time
 
 export default function SupervisorSettlements() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, can } = useAuth();
+  const canSee = can("supervisor_settlements");
   const { t, lang, invoices, errorText } = useSettlementText();
   const [data, setData] = useState({ loading: true, error: null, rows: [], cards: [], unclassified: [], startDate: "" });
   const [filters, setFilters] = useState(NO_FILTERS);
@@ -28,14 +29,14 @@ export default function SupervisorSettlements() {
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    if (!isAdmin) return undefined;
+    if (!canSee) return undefined;
     let live = true;
     const start = loadStartDate();
     Promise.all([loadAll(), loadCards(), start, start.then(d => (d.error ? { data: [] } : loadUnclassified(d.data)))]).then(([r, c, d, u]) => {
       if (live) setData({ loading: false, error: r.error || c.error || d.error || u.error, rows: r.data, cards: c.data, unclassified: u.data, startDate: d.data });
     });
     return () => { live = false; };
-  }, [version, isAdmin]);
+  }, [version, canSee]);
 
   const options = useMemo(() => reviewOptions(data.rows), [data.rows]);
   const shown = useMemo(() => filterRows(data.rows, filters), [data.rows, filters]);
@@ -44,7 +45,7 @@ export default function SupervisorSettlements() {
   const hidden = useMemo(() => data.rows.filter(r => r.status === "hidden"), [data.rows]);
   const diff = useMemo(() => cardDifferences(data.cards, hidden.map(r => ({ problem: r.problem, card: r.card, cost: r.invoice.cost })), riyadhToday(), data.startDate), [data.cards, hidden, data.startDate]);
   const periods = useMemo(() => unclassifiedByPeriod(data.unclassified, data.cards), [data.unclassified, data.cards]);
-  if (!isAdmin) return <Navigate to="/overview" replace />;
+  if (!canSee) return <Navigate to="/overview" replace />;
 
   const waiting = data.rows.filter(isWaiting);
   // the one just approved stays open with its result, even though it left the list
@@ -78,7 +79,7 @@ export default function SupervisorSettlements() {
         <p className="svs-summary">{waiting.length
           ? <>{t("summary", { n: invoices(waiting.length) })} <b dir="ltr">{fmtMoney(sumCost(waiting, r => invoiceOf(r).cost))} SAR</b></>
           : t("summaryNone")}</p>
-        <Link className="svs-btn" to="/fuel-invoice/supervisor-settlements/cards">{t("cardsButton")}</Link>
+        {isAdmin && <Link className="svs-btn" to="/fuel-invoice/supervisor-settlements/cards">{t("cardsButton")}</Link>}
       </div>
 
       {hidden.length > 0 && (
@@ -89,7 +90,7 @@ export default function SupervisorSettlements() {
           <button type="button" onClick={() => show({ ...NO_FILTERS, status: "hidden" })}>{t(hidden.length === 1 ? "banner.showOne" : "banner.showMany")}</button>
         </div>
       )}
-      <CardDifferences diff={diff} short />
+      <CardDifferences diff={diff} short link={isAdmin} />
       {periods.length > 0 && (
         <p className="svs-periods">{t("unclassified")} {periods.map(p => (
           <span key={p.from}>{t("period", { from: fmtDate(p.from, lang) })}: <b>{invoices(p.invoices)}</b> · <b dir="ltr">{fmtMoney(p.total)} SAR</b></span>
@@ -146,7 +147,7 @@ export default function SupervisorSettlements() {
           )}
         </div>
         {selected ? (selected.settlement_id
-          ? <SettlementDetail key={selected.invoice_id} row={selected} onChanged={() => { setPicked(selected.invoice_id); reload(); }} />
+          ? <SettlementDetail key={selected.invoice_id} row={selected} canEdit={can("supervisor_settlements", "edit")} onChanged={() => { setPicked(selected.invoice_id); reload(); }} />
           : <UnsentDetail key={selected.invoice_id} row={selected} />)
           : shown.length > 0 && <section className="svs-card svs-detail svs-empty">{t("empty.pick")}</section>}
       </div>

@@ -17,7 +17,7 @@ import BranchSwitcher from "./BranchSwitcher";
 import { WALLET_060_ENABLED } from "../lib/wallet";
 
 export default function Layout() {
-  const { session, isAdmin, isFleetManager, isViewer, currentUserProject, logout } = useAuth();
+  const { session, isAdmin, isFleetManager, isViewer, isCustom, currentUserProject, can, canOpen, logout } = useAuth();
   const { viewingProject, loading, lastUpdated } = useDashboard();
   const { t, lang, toggleLang } = useLang();
   const { theme, toggleTheme } = useTheme();
@@ -26,9 +26,10 @@ export default function Layout() {
   // lets a pending view transition know the new page is on screen
   useLayoutEffect(() => { notifyNavigated(); }, [location]);
   const canManageFleet = isAdmin || isFleetManager;
-  const canSeeFuel = canManageFleet || !!currentUserProject;
   const { pendingCount, conflictCount } = useFuelInsights();
-  const supervisorPending = useSupervisorPending(isAdmin);
+  const supervisorPending = useSupervisorPending(can("supervisor_settlements"));
+  // a custom account (082) sees the pages of its checklist, in every part of the menu
+  const mine = (links) => (isCustom ? links.filter(l => canOpen(l.to)) : links);
 
   const FUEL_LINKS = [
     { to: "/fuel-approver", icon: <Fuel size={17} />, label: t("fuel.navApprover"), key: "fuel-approver", badge: pendingCount },
@@ -36,6 +37,8 @@ export default function Layout() {
     { to: "/fuel-missing-form", icon: <TriangleAlert size={17} />, label: t("fuel.navMissingForm"), key: "fuel-missing-form" },
     { to: "/automatic-fuel", icon: <RefreshCw size={17} />, label: t("fuel.navAutomaticFuel"), key: "automatic-fuel" },
   ];
+  const canSeeFuel = isCustom ? mine(FUEL_LINKS).length > 0 : canManageFleet || !!currentUserProject;
+  const fuelBadge = !isCustom || canOpen("/fuel-approver") ? pendingCount : 0;
   const isOnFuelPage = FUEL_LINKS.some(l => location.pathname === l.to);
   const [fuelOpen, setFuelOpen] = useState(isOnFuelPage);
 
@@ -47,7 +50,7 @@ export default function Layout() {
   const [ppOpen, setPpOpen] = useState(isOnProjectPerformancePage);
   // Project managers need this too (their own project's RCA follow-up), not
   // just admins — mirrors canSeeFuel's pattern, no new permission concept.
-  const canSeeProjectPerformance = isAdmin || isFleetManager || isViewer || !!currentUserProject;
+  const canSeeProjectPerformance = isCustom ? mine(PROJECT_PERFORMANCE_LINKS).length > 0 : isAdmin || isFleetManager || isViewer || !!currentUserProject;
 
   const FUEL_INVOICE_LINKS = [
     { to: "/fuel-invoice/invoices", icon: <Receipt size={17} />, label: "Invoices", key: "fuel-invoice-invoices" },
@@ -59,7 +62,7 @@ export default function Layout() {
   ];
   // A viewer sees only the read-only wallet in this group; the PetroApp wallet (066)
   // is for the admin and the fleet manager only.
-  const visibleFuelInvoiceLinks = isViewer ? FUEL_INVOICE_LINKS.filter(l => l.key === "fuel-invoice-wallet")
+  const visibleFuelInvoiceLinks = isCustom ? mine(FUEL_INVOICE_LINKS) : isViewer ? FUEL_INVOICE_LINKS.filter(l => l.key === "fuel-invoice-wallet")
     : FUEL_INVOICE_LINKS.filter(l => (l.adminOnly ? isAdmin : !l.adminOrFleet || isAdmin || isFleetManager));
   // the PetroApp wallet and Supervisor Settlements have pages below their own path
   const onPage = (to) => location.pathname === to || location.pathname.startsWith(`${to}/`);
@@ -128,6 +131,7 @@ export default function Layout() {
 
   // Role-based visibility for nav links.
   function isVisible(link) {
+    if (isCustom) return canOpen(link.to);
     if (link.key === "overview" && isFleetManager) return false;
     if ((link.key === "fleet" || link.key === "drivers" || link.key === "oil-changes") && !canManageFleet) return false;
     if (link.key === "users" && !isAdmin) return false;
@@ -145,7 +149,7 @@ export default function Layout() {
 
   // Quick-access pills in the hero bar (the full list lives in the side rail).
   const byKey = Object.fromEntries(allLinks.map(l => [l.key, l]));
-  const quickLinks = [
+  const quickLinks = isCustom ? allLinks.filter(isVisible).slice(0, 6) : [
     byKey.overview,
     canSeeFuel && byKey["fuel-approver"],
     byKey.records,
@@ -158,7 +162,7 @@ export default function Layout() {
   const email = session?.user?.email || "";
   const initials = (email.split("@")[0] || "GB").replace(/[^a-zA-Z]/g, "").slice(0, 2).toUpperCase() || "GB";
 
-  const subLabel = isViewer ? t("layout.subViewer")
+  const subLabel = isCustom ? t(currentUserProject ? "layout.subCustomProject" : "layout.subCustom", { project: currentUserProject }) : isViewer ? t("layout.subViewer")
     : isFleetManager ? t("layout.subFleetManager")
     : isAdmin ? t("layout.subAdmin")
     : t("layout.subProject", { project: currentUserProject });
@@ -206,7 +210,7 @@ export default function Layout() {
               </button>
               {ppOpen && (
                 <div className="side-subgroup">
-                  {PROJECT_PERFORMANCE_LINKS.map(link => (
+                  {mine(PROJECT_PERFORMANCE_LINKS).map(link => (
                     // The RCA link deliberately drops the carried-over `search` —
                     // a Statistics badge click sets project/status/rcaFrom/rcaTo
                     // in the URL, and HashRouter keeps those in location.search
@@ -227,7 +231,7 @@ export default function Layout() {
           )}
 
           {/* Wallet (060) on hold: hidden while WALLET_060_ENABLED is false, which leaves a viewer nothing in this group */}
-          {(isAdmin || isFleetManager || (isViewer && WALLET_060_ENABLED)) && (
+          {(isAdmin || isFleetManager || (isViewer && WALLET_060_ENABLED) || (isCustom && visibleFuelInvoiceLinks.length > 0)) && (
             <div>
               <button type="button" className="side-link side-group-toggle" onClick={() => setFiOpen(o => !o)}>
                 <span className="ic"><Receipt size={17} /></span> <span className="side-label">Fuel & Invoice Management</span>
@@ -251,12 +255,12 @@ export default function Layout() {
             <div>
               <button type="button" className="side-link side-group-toggle" onClick={() => setFuelOpen(o => !o)}>
                 <span className="ic"><Fuel size={17} /></span> <span className="side-label">{t("fuel.navSection")}</span>
-                {!!pendingCount && <span className="side-badge">{pendingCount}</span>}
+                {!!fuelBadge && <span className="side-badge">{fuelBadge}</span>}
                 <span className={"side-group-chevron" + (fuelOpen ? " open" : "")}><ChevronDown size={15} /></span>
               </button>
               {fuelOpen && (
                 <div className="side-subgroup">
-                  {FUEL_LINKS.map(link => (
+                  {mine(FUEL_LINKS).map(link => (
                     <TransitionNavLink key={link.key} to={{ pathname: link.to, search }} className={({ isActive }) => "side-link side-sublink" + (isActive ? " active" : "")}>
                       <span className="ic">{link.icon}</span> <span className="side-label">{link.label}</span>
                       {!!link.badge && <span className="side-badge">{link.badge}</span>}

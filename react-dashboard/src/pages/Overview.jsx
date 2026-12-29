@@ -6,7 +6,6 @@ import {
 } from "lucide-react";
 import { useDashboard } from "../contexts/DataContext";
 import { useAuth } from "../contexts/AuthContext";
-import { isViewerPath } from "../lib/viewerAccess";
 import { useDetailModal } from "../contexts/DetailModalContext";
 import { useLang } from "../contexts/LanguageContext";
 import { StatusBadge } from "../components/DetailModal";
@@ -24,11 +23,11 @@ export default function Overview() {
   } = useDashboard();
   const { openDetail } = useDetailModal();
   const { t } = useLang();
-  const { isViewer } = useAuth();
+  const { canOpen } = useAuth();
   const routerNavigate = useNavigate();
-  // A viewer only has a few pages: cards that lead anywhere else do nothing.
+  // A viewer or a custom account only has some pages: cards that lead anywhere else do nothing.
   const navigate = (to) => {
-    if (isViewer && !isViewerPath(typeof to === "string" ? to : to?.pathname)) return;
+    if (!canOpen(typeof to === "string" ? to : to?.pathname)) return;
     routerNavigate(to);
   };
   const [searchParams] = useSearchParams();

@@ -22,7 +22,8 @@ export default function Records() {
     stationRates, approvedFuelByKey, automaticFuelByKey, removeShiftEntries, addShiftEntries, from, to,
   } = useDashboard();
   const { openDetail } = useDetailModal();
-  const { canEditShiftEntries } = useAuth();
+  const { canEditShiftEntries, can } = useAuth();
+  const canEdit = canEditShiftEntries || can("records", "edit");      // deleting stays with canEditShiftEntries
   const { t } = useLang();
   const { pushUndo } = useUndo();
   const [searchParams] = useSearchParams();
@@ -112,7 +113,7 @@ export default function Records() {
       },
       { id: "area", header: t("records.colArea"), accessorFn: g => g.end?.area || g.start?.area || "—" },
     ];
-    if (canEditShiftEntries) {
+    if (canEdit) {
       cols.push({
         id: "actions", header: "", enableSorting: false,
         cell: ({ row }) => {
@@ -122,9 +123,11 @@ export default function Records() {
           return (
             <div className="row-actions">
               <button className="btn" onClick={() => openDetail(g)}>{t("records.viewEdit")}</button>
-              <button className="btn btn-danger" disabled={busyDelete === ids} onClick={() => handleDelete(g)}>
-                {busyDelete === ids ? "..." : t("common.delete")}
-              </button>
+              {canEditShiftEntries && (
+                <button className="btn btn-danger" disabled={busyDelete === ids} onClick={() => handleDelete(g)}>
+                  {busyDelete === ids ? "..." : t("common.delete")}
+                </button>
+              )}
             </div>
           );
         },
@@ -132,7 +135,7 @@ export default function Records() {
     }
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, canEditShiftEntries, busyDelete]);
+  }, [t, canEdit, canEditShiftEntries, busyDelete]);
 
   return (
     <>

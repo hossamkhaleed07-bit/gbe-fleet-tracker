@@ -1,4 +1,4 @@
-// The live database as it is on 29 Dec 2026, just before 081: the real migrations 053-066,
+// The live database as it is on 29 Dec 2026, just before 081 (or with it): the real migrations 053-066,
 // 068-073 and 077-080 in the order they were run on live (064, 073, 079 and 080 came last), on
 // hand-written tables for what came before them.  Every person, email and NID is made up.
 import { readFileSync } from "node:fs";
@@ -91,7 +91,8 @@ export const ACCOUNTS = {
 };
 export const ACTIVE = "1000000001", INACTIVE = "1000000002";      // made-up drivers
 
-export async function liveDb({ accounts = true } = {}) {
+// users: true = also 081, run after everything else, as on live since 29 Dec, 16:12
+export async function liveDb({ accounts = true, users = false } = {}) {
   const db = new PGlite();
   await db.exec(read("./supabase-stub.sql")); await db.exec(BASE);
   for (const step of LIVE_ORDER) {
@@ -104,6 +105,7 @@ export async function liveDb({ accounts = true } = {}) {
         [uid(n), `${name.toLowerCase()}@example.com`, { provider: "email", providers: ["email"], role, ...(project ? { project } : {}) }]);
     }
   }
+  if (users) await db.exec(M("081_users"));
   return db;
 }
 
@@ -131,3 +133,18 @@ export const SHAPE = `select json_build_object(
   'constraints', (select json_agg(conrelid::regclass::text || conname || pg_get_constraintdef(oid) order by conrelid::regclass::text, conname) from pg_constraint where connamespace = 'public'::regnamespace),
   'accounts', (select json_agg(u order by id) from auth.users u))::text as s`;
 export const shape = async (db) => (await sql(db, SHAPE))[0].s;
+
+// The drivers' form, signed out: every call it makes, and what each one answered.
+export async function driversForm(d) {
+  const anon = (s, p) => as(d, null, s, p, "anon"), out = [];
+  await d.exec(`insert into public.stations (station_name) values ('S1'); insert into public.vehicles (vehicle_plate, is_active) values ('T 1', true), ('T 2', false);
+    insert into public.drivers (identity_number, full_name, project, is_active) values ('${ACTIVE}', 'TEST DRIVER ONE', 'FDP', true), ('${INACTIVE}', 'TEST DRIVER TWO', 'FDP', false);`);
+  out.push(await anon("select station_name from public.stations order by station_name"), await anon("select vehicle_plate from public.vehicles where is_active = true order by vehicle_plate"));
+  out.push(await anon("select public.get_driver_name($1) as n, public.get_driver_name($2) as gone", [ACTIVE, INACTIVE]), await anon("select allowed, remaining_seconds from public.get_reinforcement_cooldown($1)", [ACTIVE]));
+  const fuel = () => anon("select public.submit_reinforcement_request(p_identity_number => $1, p_full_name => 'x', p_vehicle_plate => 'T 1', p_amount => 50) is not null as saved", [ACTIVE]);
+  const shift = (nid) => anon("select public.submit_shift_entry(p_identity_number => $1, p_full_name => 'x', p_vehicle_plate => 'T 1', p_station_name => 'S1', p_odo_reading => 100) is not null as saved", [nid]);
+  out.push(await refused(fuel()), await shift(ACTIVE), await refused(shift(INACTIVE)), await fuel(), (await refused(fuel())).slice(0, 29));
+  for (const s of ["select * from public.drivers", "select model from public.vehicles", "insert into storage.objects (bucket_id, name) values ('shift-media', 'x')"]) out.push(await refused(anon(s)));
+  out.push(await sql(d, "select identity_number, full_name, shift_type from public.shift_entries"), await sql(d, "select full_name, amount::int from public.reinforcement_requests"));
+  return out;
+}

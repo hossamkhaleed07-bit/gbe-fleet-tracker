@@ -13,6 +13,7 @@ import { FUEL_INVOICE_FIELDS, SELECT_FIELD_KEYS, distinctValues, computeAmountVa
 import { makeSelectDsgColumn, makeReadOnlyDsgColumn, dsgDateColumn } from "./fuelInvoiceDsgColumns";
 import { STAT_KEYS, buildClipboardTable, writeClipboard, stripPastedHeadingRow } from "../lib/fuelInvoiceClipboard";
 import { computeAutofitWidth, loadStoredColumnWidths, saveStoredColumnWidths, MIN_WIDTH, MAX_WIDTH } from "../lib/fuelInvoiceColumnWidths";
+import { isSettled } from "../lib/access";
 import { WALLET_060_ENABLED, loadInvoiceWalletState, walletError } from "../lib/wallet";
 import { ReverseInvoiceDialog } from "./WalletDialogs";
 import { PetroSettlementSheetDialog } from "./PetroSettlementSheetDialog";
@@ -375,7 +376,7 @@ function TotalsRow({ wrapRef, totals, filtered, syncKey }) {
 }
 
 export default function FuelInvoiceGrid() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, can } = useAuth();
   const { showToast } = useToast();
   const [exporting, setExporting] = useState(false);
   const [settlementSheet, setSettlementSheet] = useState(false);
@@ -503,7 +504,16 @@ export default function FuelInvoiceGrid() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [syncVersion]);
 
-  const canEdit = isAdmin;
+  // 082: a custom account with Edit adds and changes invoices, but a settled one and every
+  // delete are for administrators.  The database refuses them too.
+  const canEdit = can("fuel_invoices", "edit");
+  const lockedRef = useRef(() => false);
+  const savedById = useMemo(() => new Map(records.map(r => [r.id, r])), [records]);
+  lockedRef.current = (row) => !isAdmin && !!row?.id && isSettled(savedById.get(row.id) || row);
+  // Status and code are typed one after the other: the first alone would lock the row half
+  // settled, so it waits in the grid until both are there.
+  const halfRef = useRef(() => false);
+  halfRef.current = (row) => !isAdmin && !!row?.id && !lockedRef.current(row) && isSettled(row) && !(row.status === "Added" && String(row.deduction_code ?? "").trim());
   const canEditRef = useRef(false);
   canEditRef.current = canEdit;
 
@@ -740,6 +750,8 @@ export default function FuelInvoiceGrid() {
           }
         }
       }
+      if (canEditRef.current && lockedRef.current(rowData)) flag = { icon: "🔒", title: tRef.current("fuelInvoice.settledLocked") };
+      if (canEditRef.current && halfRef.current(rowData)) flag = { icon: "⚠", title: tRef.current("fuelInvoice.settleBoth") };
       // wallet: ● charged to the wallet, ⊘ cancelled or rejected (060)
       const w = rowData?.__wallet;
       const tt = tRef.current;
@@ -753,7 +765,7 @@ export default function FuelInvoiceGrid() {
           title={flag ? flag.title : walletMark ? walletMark.title : (canEditRef.current ? "Click to set row color" : undefined)}
           onClick={e => {
             e.stopPropagation();
-            if (!canEditRef.current || !rowData?.id) return; // color is stored with the saved row
+            if (!canEditRef.current || !rowData?.id || lockedRef.current(rowData)) return; // color is stored with the saved row
             const rect = e.currentTarget.getBoundingClientRect();
             setColorPicker({ key: rowKey(rowData), x: rect.left, y: rect.bottom + 4 });
           }}
@@ -935,7 +947,9 @@ export default function FuelInvoiceGrid() {
         return !prev || SAVED_FIELD_KEYS.some(k => (prev[k] ?? null) !== (r[k] ?? null));
       })());
       const fresh = slice.filter(r => !r.id);
-      if (existing.length) await saveExistingRows(existing);
+      const ready = existing.filter(r => !halfRef.current(r));
+      if (ready.length < existing.length) showToast(tRef.current("fuelInvoice.settleBoth"), "error");
+      if (ready.length) await saveExistingRows(ready);
       if (fresh.length) {
         const r = await saveNewRows(fresh);
         summary.added += r.added;
@@ -988,6 +1002,10 @@ export default function FuelInvoiceGrid() {
       if (op.type !== "DELETE") continue;
       savedToDelete += current.slice(op.fromRowIndex, op.toRowIndex).filter(r => r.id).length;
     }
+    if (savedToDelete > 0 && !isAdmin) { showToast(tRef.current("fuelInvoice.deleteAdminOnly"), "error"); return; }
+    const touchesSettled = operations.some(op => op.type === "UPDATE" && newValue.slice(op.fromRowIndex, op.toRowIndex)
+      .some((r, i) => lockedRef.current(current[op.fromRowIndex + i]) && SAVED_FIELD_KEYS.some(k => (current[op.fromRowIndex + i][k] ?? null) !== (r[k] ?? null))));
+    if (touchesSettled) { showToast(tRef.current("fuelInvoice.settledLocked"), "error"); return; }
     // A saved invoice must keep its data source, invoice number and date: the
     // database would refuse the save anyway, so say so and leave the row as it was.
     // (To remove an invoice, delete the row.)
@@ -1035,6 +1053,13 @@ export default function FuelInvoiceGrid() {
     const toDelete = [];
     const toSave = [];
     for (const key of currentKeys) if (!restoredByKey.has(key) && typeof key === "string" && !key.startsWith("temp-")) toDelete.push(key);
+    // Undoing must not do what this account may not: delete, or change a settled invoice.
+    const settled = current.some(r => lockedRef.current(r) && restoredByKey.has(rowKey(r)) && JSON.stringify(r) !== JSON.stringify(restoredByKey.get(rowKey(r))));
+    if (!isAdmin && (toDelete.length || settled)) {
+      undoStackRef.current.push(restored);
+      showToast(tRef.current(settled ? "fuelInvoice.settledLocked" : "fuelInvoice.deleteAdminOnly"), "error");
+      return;
+    }
     // Undoing a paste would delete invoices the wallet has already charged: refuse.
     const posted = toDelete.filter(id => walletStateRef.current?.[id]).length;
     if (posted) {
@@ -1128,8 +1153,9 @@ export default function FuelInvoiceGrid() {
       };
     });
     if (!canEdit) return cols.map(c => ({ ...c, disabled: true }));
+    if (!isAdmin) return cols.map(c => (c.disabled === true ? c : { ...c, disabled: ({ rowData }) => lockedRef.current(rowData) }));
     return cols;
-  }, [records, canEdit, columnWidths]);
+  }, [records, canEdit, isAdmin, columnWidths]);
   columnsRef.current = columns;
 
   // Rows that are not saved yet: partly filled (missing a required field) or
@@ -1179,7 +1205,7 @@ export default function FuelInvoiceGrid() {
             <Download size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
             {exporting ? "Exporting…" : "Export to Excel"}
           </button>
-          {isAdmin && (
+          {can("petroapp_wallet", "edit") && (
             <button className="btn pill-add-btn" onClick={() => setSettlementSheet(true)} title="Half-month advances settlement: export the sheet, import the deduction codes">
               <FileSpreadsheet size={13} style={{ marginInlineEnd: "0.35rem", verticalAlign: "-2px" }} />
               Settlement sheet

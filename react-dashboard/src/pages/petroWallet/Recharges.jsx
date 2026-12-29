@@ -9,7 +9,7 @@ import { DetailHead, EditRechargeButton, EditedBadge, Empty, useWallet } from ".
 
 export default function PetroWalletRecharges() {
   const { t, lang } = useLang();
-  const { entries, statement, summary: s, range, isAdmin, openDialog } = useWallet();
+  const { entries, statement, summary: s, range, canEdit, openDialog } = useWallet();
   const v = rechargesView(entries, range.from, range.to);
   const ps = periodSummary(statement, range.from, range.to, s.invoices_loaded_to);
   const day = (d) => fmtDate(d, lang);
@@ -34,7 +34,7 @@ export default function PetroWalletRecharges() {
   return (
     <>
       <DetailHead title={t("petroWallet.pg.rech.title")} sub={t("petroWallet.pg.rech.sub")} onExport={exportXlsx} exportDisabled={!v.count}>
-        {isAdmin && <>
+        {canEdit && <>
           <button type="button" className="btn btn-primary pw-export" onClick={() => openDialog("entry", "recharge")}><Plus size={15} /> {t("petroWallet.actions.recharge")}</button>
           <button type="button" className="btn pw-export" onClick={() => openDialog("import")}><FileSpreadsheet size={15} /> {t("petroWallet.actions.import")}</button>
         </>}
@@ -60,7 +60,7 @@ export default function PetroWalletRecharges() {
                 <th>{t("petroWallet.pg.rech.method")}</th>
                 <th className="num-cell">{t("petroWallet.pg.rech.amount")}</th>
                 <th>{t("petroWallet.pg.rech.by")}</th>
-                {isAdmin && <th aria-label={t("petroWallet.edit.button")} />}
+                {canEdit && <th aria-label={t("petroWallet.edit.button")} />}
               </tr></thead>
               <tbody>
                 {v.months.map(m => {
@@ -75,13 +75,13 @@ export default function PetroWalletRecharges() {
                           <td>{method(e.method)}</td>
                           <td className="num-cell pw-green">{fmtMoney(e.amount)}</td>
                           <td className="muted" dir="ltr">{e.created_by_email || "—"}</td>
-                          {isAdmin && <td className="pw-nowrap"><EditRechargeButton entry={e} /></td>}
+                          {canEdit && <td className="pw-nowrap"><EditRechargeButton entry={e} /></td>}
                         </tr>
                       ))}
                       <tr className="pw-subtotal">
                         <td colSpan={4}>{t("petroWallet.pg.rech.monthTotal", { month: fmtMonth(y, mm, lang) })} · {t("petroWallet.pg.rech.count", { n: m.rows.length })}</td>
                         <td className="num-cell">{fmtMoney(m.total)}</td>
-                        <td colSpan={isAdmin ? 2 : 1} />
+                        <td colSpan={canEdit ? 2 : 1} />
                       </tr>
                     </Fragment>
                   );
@@ -90,7 +90,7 @@ export default function PetroWalletRecharges() {
               <tfoot><tr>
                 <td colSpan={4}>{t("petroWallet.pg.rech.grandTotal")} · {t("petroWallet.pg.rech.count", { n: v.count })}</td>
                 <td className="num-cell">{fmtMoney(v.total)}</td>
-                <td colSpan={isAdmin ? 2 : 1} />
+                <td colSpan={canEdit ? 2 : 1} />
               </tr></tfoot>
             </table>
           </div>

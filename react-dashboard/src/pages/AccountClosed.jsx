@@ -5,8 +5,10 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 import { choosePassword, newPasswordProblem, usersError } from "../lib/usersAdmin";
 
-export default function AccountClosed() {
+// noPages: an open account whose checklist is empty (082)
+export default function AccountClosed({ noPages = false }) {
   const { accountGate, leave, newSession } = useAuth();
+  const message = noPages ? "noPages" : accountGate === "stopped" ? "stopped" : "waiting";
   const { t: all, toggleLang } = useLang();
   const t = (k) => all(`users.${k}`);
   const [f, setF] = useState({ current: "", next: "", again: "" });
@@ -43,7 +45,7 @@ export default function AccountClosed() {
         </>
       ) : (
         <div role="status">
-          <h1>{t(accountGate === "stopped" ? "stopped.title" : "waiting.title")}</h1><p className="sub">{t(accountGate === "stopped" ? "stopped.help" : "waiting.help")}</p>
+          <h1>{t(`${message}.title`)}</h1><p className="sub">{t(`${message}.help`)}</p>
           <button type="button" className="btn btn-primary" onClick={() => leave()}>{t("stopped.back")}</button>
         </div>
       )}

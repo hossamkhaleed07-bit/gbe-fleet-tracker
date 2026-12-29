@@ -27,7 +27,7 @@ function Changes({ fields, sent, now }) {
   );
 }
 
-export default function SettlementDetail({ row, onChanged }) {
+export default function SettlementDetail({ row, canEdit, onChanged }) {
   const { t, lang, errorText } = useSettlementText();
   const [mode, setMode] = useState("idle");        // idle | return | close
   const [comment, setComment] = useState("");
@@ -45,7 +45,7 @@ export default function SettlementDetail({ row, onChanged }) {
   const invoice = invoiceOf(row);
   const original = row.original || {};
   const block = isWaiting(row) ? approvalBlock(row) : null;
-  const canClose = isWaiting(row) || row.status === "returned";
+  const canClose = canEdit && (isWaiting(row) || row.status === "returned");
   const blank = <span className="svs-soft">{t("detail.blank")}</span>;
 
   async function run(action, done) {

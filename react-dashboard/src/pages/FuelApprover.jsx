@@ -33,7 +33,8 @@ function EditableField({ label, value, onChange }) {
 }
 
 export default function FuelApprover() {
-  const { session, isAdmin } = useAuth();
+  const { session, can } = useAuth();
+  const canEdit = can("fuel_approver", "edit");
   const { scopedDrivers } = useDashboard();
   const { t, lang } = useLang();
   const { showToast } = useToast();
@@ -106,15 +107,16 @@ export default function FuelApprover() {
     const decidedId = selected.id;
     setBusy(true);
     setError("");
-    const { error: err } = await sb.from("reinforcement_requests").update({
+    const { data: saved, error: err } = await sb.from("reinforcement_requests").update({
       status,
       reviewed_by: session?.user?.email || null,
       reviewed_at: new Date().toISOString(),
       loan_adjustment: loanAdjustment === "" ? null : Number(loanAdjustment),
       ...(status === "rejected" ? { rejection_reason: rejectionReason } : {}),
-    }).eq("id", decidedId);
+    }).eq("id", decidedId).select("id");
     setBusy(false);
     if (err) { setError(t("fuel.actionFailed") + err.message); return; }
+    if (!saved?.length) { setError(t("fuel.alreadyDecided")); return; }      // somebody decided it first (082)
     setRejectModalOpen(false);
     setApproveModalOpen(false);
     const remaining = rows.filter(r => r.id !== decidedId);
@@ -171,7 +173,7 @@ export default function FuelApprover() {
               <Field label={t("fuel.colOdoReading")} val={selected.odo_reading} />
               <Field label={t("fuel.colOdoPhoto")} val={selected.odo_photo_url ? <a className="media-link" href={selected.odo_photo_url} target="_blank" rel="noreferrer">{t("fuel.viewPhoto")}</a> : "—"} />
               <Field label={t("fuel.colAmount")} val={selected.amount} />
-              {isAdmin ? (
+              {canEdit ? (
                 <EditableField label={t("fuel.colLoanAdjustment")} value={loanAdjustment} onChange={setLoanAdjustment} />
               ) : (
                 <Field label={t("fuel.colLoanAdjustment")} val={selected.loan_adjustment ?? "—"} />
@@ -191,7 +193,7 @@ export default function FuelApprover() {
 
             <PrevDayFuelSection shiftDate={selected.shift_date} prevDayGroup={prevDayGroup} loading={prevDayLoading} />
 
-            {isAdmin && (
+            {canEdit && (
               <div className="fuel-detail-actions">
                 <button className="btn btn-primary" disabled={busy} onClick={() => setApproveModalOpen(true)}>{t("fuel.approve")}</button>
                 <button className="btn btn-danger" disabled={busy} onClick={handleRejectClick}>{t("fuel.reject")}</button>

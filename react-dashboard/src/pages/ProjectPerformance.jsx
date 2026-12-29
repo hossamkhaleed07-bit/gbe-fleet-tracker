@@ -11,7 +11,7 @@ import HeroPortal from "../components/HeroPortal";
 
 export default function ProjectPerformance() {
   const { allRows, allCompareGroups, allDrivers, from, to, loading, error } = useDashboard();
-  const { currentUserProject, isViewer } = useAuth();
+  const { currentUserProject, canOpen } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -26,6 +26,7 @@ export default function ProjectPerformance() {
   );
 
   function goToRecords(project, status) {
+    if (!canOpen("/records")) return;
     const next = new URLSearchParams(searchParams);
     next.set("project", project);
     if (status) next.set("status", status); else next.delete("status");
@@ -33,7 +34,7 @@ export default function ProjectPerformance() {
   }
 
   function goToDrivers(project) {
-    if (isViewer) return; // the Drivers page is not one of a viewer's pages
+    if (!canOpen("/drivers")) return; // not one of this account's pages
     const next = new URLSearchParams(searchParams);
     next.set("project", project);
     // "Total Drivers" counts only active drivers, so land on the same subset.
@@ -48,6 +49,7 @@ export default function ProjectPerformance() {
   // date range so the RCA table lands on exactly the rows that made up the
   // clicked count, instead of RCA's own default of "yesterday".
   function openRCA(project, status) {
+    if (!canOpen("/project-performance/rca")) return;
     const next = new URLSearchParams(searchParams);
     next.set("project", project);
     next.set("status", status);

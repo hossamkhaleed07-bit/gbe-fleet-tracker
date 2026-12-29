@@ -25,11 +25,11 @@ export function EditedBadge({ entry }) {
   );
 }
 
-// Edit button of a recharge (admins only).
+// Edit button of a recharge (admins and wallet editors).
 export function EditRechargeButton({ entry }) {
   const { t } = useLang();
-  const { isAdmin, openDialog } = useWallet();
-  if (!isAdmin || entry?.entry_type !== "recharge") return null;
+  const { canEdit, openDialog } = useWallet();
+  if (!canEdit || entry?.entry_type !== "recharge") return null;
   return (
     <button type="button" className="pw-icon-btn" title={t("petroWallet.edit.button")} aria-label={`${t("petroWallet.edit.button")} ${entry.request_number || ""}`}
       onClick={(e) => { e.stopPropagation(); openDialog("editRecharge", entry); }}><Pencil size={14} /></button>

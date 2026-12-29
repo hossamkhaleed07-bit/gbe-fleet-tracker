@@ -24,8 +24,8 @@ function DateSource({ source }) {
 
 function SetDateButton({ code, label }) {
   const { t } = useLang();
-  const { isAdmin, openDialog } = useWallet();
-  if (!isAdmin) return null;
+  const { canEdit, openDialog } = useWallet();
+  if (!canEdit) return null;
   if (label) return <button type="button" className="btn pw-export" onClick={() => openDialog("settlementDate", code || "")}><CalendarCheck size={15} /> {t("petroWallet.pg.set.setDate")}</button>;
   return (
     <button type="button" className="pw-icon-btn" title={t("petroWallet.pg.set.setDate")} aria-label={`${t("petroWallet.pg.set.setDate")} ${code}`}
@@ -36,8 +36,8 @@ function SetDateButton({ code, label }) {
 // The half-month settlement sheet (071): export it, then import the filled codes.
 function SheetButtons() {
   const { t } = useLang();
-  const { isAdmin, openDialog } = useWallet();
-  if (!isAdmin) return null;
+  const { canEdit, openDialog } = useWallet();
+  if (!canEdit) return null;
   return (
     <>
       <button type="button" className="btn pw-export" onClick={() => openDialog("settlementSheet", "export")}><FileSpreadsheet size={15} /> {t("petroWallet.pg.sheet.exportBtn")}</button>
@@ -49,7 +49,7 @@ function SheetButtons() {
 export default function PetroWalletSettlements() {
   const { t, lang } = useLang();
   const navigate = useNavigate();
-  const { all, range, link, isAdmin, userEmail } = useWallet();
+  const { all, range, link, isAdmin, canEdit, userEmail } = useWallet();
   if (!all) return <WaitForInvoices title={t("petroWallet.pg.set.title")} />;
   // Settled with an estimated date: their own group (by the invoices' period), not in the total.
   const v = settlementsView(all.filter(i => !i.estimated), range.from, range.to);
@@ -77,7 +77,7 @@ export default function PetroWalletSettlements() {
                 <th>{t("petroWallet.pg.set.invoiceDates")}</th>
                 <th>{t("petroWallet.pg.set.date")}</th>
                 <th className="num-cell">{t("petroWallet.pg.set.total")}</th>
-                {isAdmin && <th aria-label={t("petroWallet.pg.set.setDate")} />}
+                {canEdit && <th aria-label={t("petroWallet.pg.set.setDate")} />}
               </tr></thead>
               <tbody>
                 {g.rows.map(r => (
@@ -88,14 +88,14 @@ export default function PetroWalletSettlements() {
                     <td className="pw-nowrap muted">{span(r)}</td>
                     <td className="pw-nowrap">{day(r.date)}<DateSource source={r.source} /></td>
                     <td className="num-cell"><b>{fmtMoney(r.total)}</b></td>
-                    {isAdmin && <td>{r.code && <SetDateButton code={r.code} />}</td>}
+                    {canEdit && <td>{r.code && <SetDateButton code={r.code} />}</td>}
                   </tr>
                 ))}
               </tbody>
               <tfoot><tr>
                 <td colSpan={4}>{t("petroWallet.pg.total")} · {t("petroWallet.pg.set.codes", { n: g.rows.length })}</td>
                 <td className="num-cell">{fmtMoney(g.total)}</td>
-                {isAdmin && <td />}
+                {canEdit && <td />}
               </tr></tfoot>
             </table>
           </div>
@@ -161,7 +161,7 @@ export function PetroWalletCode() {
 
 export function PetroWalletChecks() {
   const { t, lang } = useLang();
-  const { checks, isAdmin, openDialog } = useWallet();
+  const { checks, canEdit, openDialog } = useWallet();
   const day = (v) => fmtDate(v, lang);
   const dateTime = (v) => (v ? `${fmtDate(v, lang)} · ${new Date(v).toLocaleTimeString(lang === "ar" ? "ar-u-nu-latn" : "en-GB", { hour: "2-digit", minute: "2-digit" })}` : "");
   const last = checks[0];
@@ -181,7 +181,7 @@ export function PetroWalletChecks() {
   return (
     <>
       <DetailHead noRange title={t("petroWallet.recon.title")} sub={t("petroWallet.recon.sub")} onExport={exportXlsx} exportDisabled={!checks.length}>
-        {isAdmin && <button type="button" className="btn pw-export" onClick={() => openDialog("reconcile")}><Scale size={15} /> {t("petroWallet.actions.reconcile")}</button>}
+        {canEdit && <button type="button" className="btn pw-export" onClick={() => openDialog("reconcile")}><Scale size={15} /> {t("petroWallet.actions.reconcile")}</button>}
       </DetailHead>
       <section className="pw-card">
         {!checks.length ? <Empty>{t("petroWallet.recon.none")}</Empty> : (

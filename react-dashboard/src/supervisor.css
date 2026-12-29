@@ -140,3 +140,36 @@
   .svs-late button { flex: 0 0 auto; }
   .svs-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Users: the access checklist (082) */
+.ua-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; }
+.ua-types { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.5rem; }
+.ua-types legend { padding: 0; margin-bottom: 0.3rem; font-size: 0.75rem; font-weight: 700; color: var(--text-muted); }
+.ua-types label { display: flex; gap: 10px; padding: 10px 14px; border: 1px solid var(--border-strong); border-radius: 14px; cursor: pointer; }
+.ua-types label:has(:checked) { border-color: var(--accent); background: var(--c-green-bg); }
+.ua-types label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ua-types small { display: block; color: var(--text-2); }
+.ua-types input, .ua-pages input { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); cursor: inherit; }
+.ua-access { display: grid; gap: 0.7rem; min-width: 0; }
+.ua-access p { margin: 0; }
+.ua-links { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.ua-links button { border: 0; background: none; padding: 6px 0; font: inherit; font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.ua-pages { width: 100%; border-collapse: collapse; }
+.ua-pages th, .ua-pages td { padding: 2px 8px; text-align: start; border-bottom: 1px solid var(--border); font-weight: 500; }
+.ua-pages th { position: static; background: none; color: inherit; font-size: inherit; text-transform: none; letter-spacing: 0; white-space: normal; }
+.ua-pages tr:hover > * { background: none; }
+.ua-pages thead th { font-size: 0.78rem; color: var(--text-2); }
+.ua-pages .group th { font-size: 0.95rem; padding-top: 14px; font-weight: 700; color: var(--accent); }
+.ua-pages .off { color: var(--text-2); }
+.ua-pages .svs-pill { margin-inline-start: 8px; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; white-space: normal; }
+.ua-pages td, .ua-pages thead th:not(:first-child) { width: 84px; text-align: center; background: none; }
+.ua-pages td label { display: grid; place-items: center; min-height: 40px; cursor: pointer; }
+.ua-pages td label:has(:disabled) { cursor: not-allowed; }
+.ua-changes { padding: 10px 14px; border-radius: 12px; background: var(--surface-2); }
+.ua-changes ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.ua-changes li { padding: 3px 0; }
+.ua-changes p { margin: 4px 0 0; }
+.ua-foot { position: sticky; bottom: 0; margin: 0 -1.1rem -1.1rem; padding: 0.7rem 1.1rem; background: var(--surface); border-top: 1px solid var(--border); }
+.ua-menu { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+.ua-menu h3 { margin: 0 0 4px; font-size: 0.8rem; color: var(--text-2); }
+.ua-menu small { color: var(--text-2); }

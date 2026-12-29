@@ -16,7 +16,8 @@ import { useClearFilters } from "../hooks/useClearFilters";
 export default function FormResponse() {
   const { scopedRows, driverProjects, removeShiftEntries, addShiftEntries } = useDashboard();
   const { openDetail } = useDetailModal();
-  const { canEditShiftEntries } = useAuth();
+  const { canEditShiftEntries, can } = useAuth();
+  const canEdit = canEditShiftEntries || can("form_response", "edit");      // deleting stays with canEditShiftEntries
   const { t } = useLang();
   const { pushUndo } = useUndo();
   const [search, setSearch] = useState("");
@@ -91,22 +92,24 @@ export default function FormResponse() {
       },
       { accessorKey: "area", header: t("records.colArea") },
     ];
-    if (canEditShiftEntries) {
+    if (canEdit) {
       cols.push({
         id: "actions", header: "", enableSorting: false,
         cell: ({ row }) => (
           <div className="row-actions">
             <button className="btn" onClick={() => openSingleDetail(row.original)}>{t("records.viewEdit")}</button>
-            <button className="btn btn-danger" disabled={busyDelete === row.original.id} onClick={() => handleDelete(row.original)}>
-              {busyDelete === row.original.id ? "..." : t("common.delete")}
-            </button>
+            {canEditShiftEntries && (
+              <button className="btn btn-danger" disabled={busyDelete === row.original.id} onClick={() => handleDelete(row.original)}>
+                {busyDelete === row.original.id ? "..." : t("common.delete")}
+              </button>
+            )}
           </div>
         ),
       });
     }
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, canEditShiftEntries, busyDelete, driverProjects]);
+  }, [t, canEdit, canEditShiftEntries, busyDelete, driverProjects]);
 
   function openSingleDetail(r) {
     openDetail({

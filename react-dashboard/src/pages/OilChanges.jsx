@@ -120,7 +120,7 @@ function RecordDialog({ rows, plate, onClose, onSaved }) {
 }
 
 // ---------------------------------------------------------------- one vehicle: history + its own settings
-function HistoryDialog({ row, onClose, onChanged }) {
+function HistoryDialog({ row, canEdit, onClose, onChanged }) {
   const { showToast } = useToast();
   const [changes, setChanges] = useState(null);
   const [readings, setReadings] = useState(null);
@@ -213,11 +213,11 @@ function HistoryDialog({ row, onClose, onChanged }) {
           <h3>This vehicle's settings</h3>
           <div className="oc-grid2">
             <label className="oc-field"><span>Change distance (km) — empty = the model's default</span>
-              <input type="number" min="1" value={intervalKm} onChange={e => setIntervalKm(e.target.value)} /></label>
+              <input type="number" min="1" readOnly={!canEdit} value={intervalKm} onChange={e => setIntervalKm(e.target.value)} /></label>
             <label className="oc-field"><span>Time limit (months) — empty = none</span>
-              <input type="number" min="1" value={months} onChange={e => setMonths(e.target.value)} /></label>
+              <input type="number" min="1" readOnly={!canEdit} value={months} onChange={e => setMonths(e.target.value)} /></label>
           </div>
-          <div className="oc-actions"><button type="button" className="oc-btn" onClick={saveVehicleSettings} disabled={saving}>{saving ? "Saving…" : "Save settings"}</button></div>
+          {canEdit && <div className="oc-actions"><button type="button" className="oc-btn" onClick={saveVehicleSettings} disabled={saving}>{saving ? "Saving…" : "Save settings"}</button></div>}
         </section>
       </div>
     </Modal>
@@ -322,8 +322,8 @@ const SORTS = {
 };
 
 export default function OilChanges() {
-  const { isAdmin, isFleetManager } = useAuth();
-  const allowed = isAdmin || isFleetManager;
+  const { isFleetManager, can } = useAuth();
+  const allowed = isFleetManager || can("oil_changes"), canEdit = isFleetManager || can("oil_changes", "edit");
   const { showToast } = useToast();
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState([]);
@@ -448,9 +448,9 @@ export default function OilChanges() {
       <div className="oc-head">
         <p className="oc-desc">The next change = the odometer at the last change + the change distance. Current odometers come from the shift and reinforcement forms.</p>
         <div className="oc-actions">
-          <button type="button" className="oc-btn" onClick={() => setDialog({ type: "settings" })} disabled={!settings}><Settings size={15} /> Settings</button>
+          {canEdit && <button type="button" className="oc-btn" onClick={() => setDialog({ type: "settings" })} disabled={!settings}><Settings size={15} /> Settings</button>}
           <button type="button" className="oc-btn" onClick={doExport} disabled={exporting || !visible.length}><Download size={15} /> {exporting ? "Exporting…" : "Export to Excel"}</button>
-          <button type="button" className="oc-btn primary" onClick={() => setDialog({ type: "record" })} disabled={!rows.length}><Droplets size={15} /> Record oil change</button>
+          {canEdit && <button type="button" className="oc-btn primary" onClick={() => setDialog({ type: "record" })} disabled={!rows.length}><Droplets size={15} /> Record oil change</button>}
         </div>
       </div>
 
@@ -527,10 +527,10 @@ export default function OilChanges() {
                       <span className="oc-flag" title={flags.map(f => FLAG_TEXT[f] || f).join("\n")}><TriangleAlert size={13} /></span>
                     )}
                   </td>
-                  <td className="oc-row-actions" onClick={e => e.stopPropagation()}>
+                  <td className="oc-row-actions" onClick={e => e.stopPropagation()}>{canEdit && <>
                     <button type="button" className="oc-icon" title="Record oil change" onClick={() => setDialog({ type: "record", plate: r.vehicle_plate })}><Droplets size={15} /></button>
                     <button type="button" className="oc-icon wa" disabled={!normalizeMobile(r.driver_mobile)}
-                      title={normalizeMobile(r.driver_mobile) ? "Notify the driver on WhatsApp" : "No driver mobile number"} onClick={() => notifyDriver(r)}><MessageCircle size={15} /></button>
+                      title={normalizeMobile(r.driver_mobile) ? "Notify the driver on WhatsApp" : "No driver mobile number"} onClick={() => notifyDriver(r)}><MessageCircle size={15} /></button></>}
                   </td>
                 </tr>
               );
@@ -541,7 +541,7 @@ export default function OilChanges() {
       </div>
 
       {dialog?.type === "record" && <RecordDialog rows={rows} plate={dialog.plate} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
-      {historyRow && <HistoryDialog row={historyRow} onClose={() => setDialog(null)} onChanged={load} />}
+      {historyRow && <HistoryDialog row={historyRow} canEdit={canEdit} onClose={() => setDialog(null)} onChanged={load} />}
       {dialog?.type === "settings" && settings && <SettingsDialog settings={settings} defaults={defaults} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); load(); }} />}
     </div>
   );

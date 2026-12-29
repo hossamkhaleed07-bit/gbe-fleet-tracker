@@ -77,7 +77,7 @@ export default function PetroWalletStatement() {
 export function PetroWalletDay() {
   const { t, lang } = useLang();
   const { date } = useParams();
-  const { statement, all, services, link, entries, isAdmin } = useWallet();
+  const { statement, all, services, link, entries, canEdit } = useWallet();
   const entryById = new Map((entries || []).map(e => [e.id, e]));
   const navigate = useNavigate();
   const [d] = dailyStatement(statement, date, date, date);
@@ -105,7 +105,7 @@ export function PetroWalletDay() {
               <thead><tr>
                 <th>{t("petroWallet.pg.day.kind")}</th><th>{t("petroWallet.pg.rech.request")}</th><th>{t("petroWallet.pg.rech.reference")}</th>
                 <th>{t("petroWallet.pg.rech.method")}</th><th className="num-cell">{t("petroWallet.pg.rech.amount")}</th><th>{t("petroWallet.pg.rech.by")}</th>
-                {isAdmin && <th aria-label={t("petroWallet.edit.button")} />}
+                {canEdit && <th aria-label={t("petroWallet.edit.button")} />}
               </tr></thead>
               <tbody>
                 {moves.map(r => (
@@ -114,7 +114,7 @@ export function PetroWalletDay() {
                     <td dir="ltr" className="pw-nowrap">{r.request_number || "—"}{entryById.has(r.entry_id) && <EditedBadge entry={entryById.get(r.entry_id)} />}</td><td dir="ltr">{r.payment_reference || "—"}</td><td>{r.method || "—"}</td>
                     <td className="num-cell pw-green">{fmtMoney(Number(r.money_in || 0) - Number(r.money_out || 0))}</td>
                     <td className="muted" dir="ltr">{entryById.get(r.entry_id)?.created_by_email || r.created_by_email || "—"}</td>
-                    {isAdmin && <td className="pw-nowrap">{entryById.has(r.entry_id) && <EditRechargeButton entry={entryById.get(r.entry_id)} />}</td>}
+                    {canEdit && <td className="pw-nowrap">{entryById.has(r.entry_id) && <EditRechargeButton entry={entryById.get(r.entry_id)} />}</td>}
                   </tr>
                 ))}
               </tbody>

@@ -55,8 +55,11 @@ function saveStored(list) {
 
 export default function NotificationCenter() {
   const { t } = useLang();
-  const { isAdmin, isFleetManager } = useAuth();
-  const canOil = isAdmin || isFleetManager;
+  const { isAdmin, isFleetManager, isCustom, can, canOpen } = useAuth();
+  // a custom account (082) hears only about the pages of its checklist
+  const canOil = isFleetManager || can("oil_changes"), canPetro = isFleetManager || can("petroapp_wallet"), markOil = isFleetManager || can("oil_changes", "edit");
+  const fuelPath = !isCustom || can("fuel_approver") ? "/fuel-approver" : can("fuel_requests") ? "/fuel-approval" : null;
+  const canShift = !isCustom || can("form_response");
   const navigate = useNavigate();
   const location = useLocation();
   const [notifications, setNotifications] = useState(loadStored);
@@ -90,6 +93,7 @@ export default function NotificationCenter() {
   }
 
   useEffect(() => {
+    if (!fuelPath) return undefined;
     const channel = sb
       .channel("notifications_reinforcement_requests")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "reinforcement_requests" }, payload => {
@@ -98,15 +102,16 @@ export default function NotificationCenter() {
           type: "fuel",
           title: t("notifications.fuelTitle"),
           subtitle: t("notifications.fuelSubtitle", { name: r.full_name, amount: r.amount ?? "—" }),
-          path: "/fuel-approver",
+          path: fuelPath,
         });
       })
       .subscribe();
     return () => { sb.removeChannel(channel); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fuelPath]);
 
   useEffect(() => {
+    if (!canShift) return undefined;
     const channel = sb
       .channel("notifications_shift_entries")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "shift_entries" }, payload => {
@@ -122,7 +127,7 @@ export default function NotificationCenter() {
       .subscribe();
     return () => { sb.removeChannel(channel); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [canShift]);
 
   function dbNoteToItem(r) {
     const typeLabel = t(r.target_type === "vehicle" ? "notifications.typeVehicle" : "notifications.typeDriver");
@@ -194,7 +199,7 @@ export default function NotificationCenter() {
   // Admin and fleet manager: on load, whenever the PetroApp wallet page (re)loads, and
   // every 30 minutes.  Any error (066 not run yet) = no alert.
   useEffect(() => {
-    if (!canOil) { setPetroLow(null); return undefined; }
+    if (!canPetro) { setPetroLow(null); return undefined; }
     let alive = true;
     const check = async () => {
       const { data, error } = await loadPetroSummary();
@@ -204,7 +209,7 @@ export default function NotificationCenter() {
     const timer = setInterval(check, PETRO_REFRESH_MS);
     window.addEventListener(PETRO_WALLET_CHANGED, check);
     return () => { alive = false; clearInterval(timer); window.removeEventListener(PETRO_WALLET_CHANGED, check); };
-  }, [canOil]);
+  }, [canPetro]);
 
   const petroItem = petroLow && {
     id: `petro-low-${petroLow.key}`,
@@ -271,7 +276,7 @@ export default function NotificationCenter() {
 
   // Database-backed notes (admins) first, then the local live-event ones, newest first.
   // The PetroApp alert stays on top while unread.
-  const items = [...(petroItem ? [petroItem] : []), ...[...dbNotes.map(dbNoteToItem), ...oilNotes.map(oilNoteToItem), ...notifications]
+  const items = [...(petroItem ? [petroItem] : []), ...[...dbNotes.map(dbNoteToItem), ...oilNotes.map(oilNoteToItem), ...notifications.filter(n => canOpen(n.path))]
     .sort((a, b) => new Date(b.time) - new Date(a.time))]
     .slice(0, MAX_STORED);
   const unreadCount = items.filter(n => !n.read).length;
@@ -284,6 +289,7 @@ export default function NotificationCenter() {
 
   async function markOilRead(ids) {
     setOilNotes(list => (ids ? list.filter(x => !ids.includes(x.id)) : []));
+    if (!markOil) return;      // View only: put away on this screen, still unread for the others
     const { error } = await sb.rpc("mark_oil_notifications_read", { p_ids: ids });
     if (error) fetchOilNotes();
   }

@@ -151,8 +151,8 @@ function FuelBadge({ value }) {
 }
 
 export default function FuelUsageReport() {
-  const { isAdmin, isFleetManager } = useAuth();
-  const allowed = isAdmin || isFleetManager;
+  const { isFleetManager, can } = useAuth();
+  const allowed = isFleetManager || can("usage_report");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [quick, setQuick] = useState("last");           // which quick button is active (null = custom dates)

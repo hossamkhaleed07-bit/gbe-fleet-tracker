@@ -5,12 +5,12 @@ import { fmtMoney } from "../lib/petroWallet";
 
 // Where supervisor_cards and the project reports' list differ (nothing is changed automatically).
 // short: one line with a link to the cards screen, where each difference is spelled out.
-export default function CardDifferences({ diff, short }) {
+export default function CardDifferences({ diff, short, link }) {
   const { t, invoices } = useSettlementText();
   if (short) {
     const parts = [["shortProject", diff.project], ["shortNobody", diff.nobody], ["shortUnlisted", diff.unlisted]].filter(([, l]) => l.length).map(([k, l]) => t(`diff.${k}`, { n: l.length }));
     return parts.length > 0 && (
-      <div className="svs-note warn split"><span>{t("diff.short")} {parts.join(" · ")}</span><Link to="/fuel-invoice/supervisor-settlements/cards">{t("diff.show")}</Link></div>
+      <div className="svs-note warn split"><span>{t("diff.short")} {parts.join(" · ")}</span>{link && <Link to="/fuel-invoice/supervisor-settlements/cards">{t("diff.show")}</Link>}</div>
     );
   }
   const codes = (list) => list.map(cardCode).join(", ");

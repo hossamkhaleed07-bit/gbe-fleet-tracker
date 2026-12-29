@@ -29,7 +29,8 @@ function addMonths(monthStr, delta) {
 
 export default function Attendance() {
   const { scopedDrivers: allDrivers } = useDashboard();
-  const { session, canEditAttendance } = useAuth();
+  const { session, canEditAttendance: byRole, can } = useAuth();
+  const canEditAttendance = byRole || can("attendance", "edit");
   const { t, lang } = useLang();
   const [searchParams] = useSearchParams();
   const linkedDate = searchParams.get("date") === "today" || !searchParams.get("date") ? localToday() : searchParams.get("date");

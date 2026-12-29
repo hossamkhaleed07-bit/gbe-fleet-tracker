@@ -9,14 +9,23 @@ export function gateOf({ data, error } = {}) {
   if (error) return "open";
   return ["change_password", "stopped", "signed_out", "refresh"].includes(data?.state) ? data.state : "open";
 }
-const ask = async (sb) => { try { return gateOf(await sb.rpc("my_account")); } catch { return "open"; } };
+// access: the pages of a custom account (082); null = the answer had none; undefined = no answer
+const ask = async (sb) => {
+  try { const r = await sb.rpc("my_account"); return { gate: gateOf(r), access: r.error ? undefined : r.data?.access || null }; } catch { return { gate: "open", access: undefined }; }
+};
+// A custom account opens only with its checklist in hand.  No answer keeps the one it had.
+export function customGate(gate, access, had) {
+  if (gate !== "open") return { gate, access: null };
+  const now = access === undefined ? had : access;
+  return now ? { gate, access: now } : { gate: "waiting", access: null };
+}
 
 // Asks, and renews the token once when it carries an old role or project.
-// -> { gate, renewed }:  "waiting" = still old after renewing (a change that is not finished)
+// -> { gate, access, renewed }:  "waiting" = still old after renewing (a change that is not finished)
 export async function checkAccount(sb) {
-  const gate = await ask(sb);
-  if (gate !== "refresh") return { gate, renewed: false };
+  const { gate, access } = await ask(sb);
+  if (gate !== "refresh") return { gate, access, renewed: false };
   try { const { error } = await sb.auth.refreshSession(); if (error) return { gate: "waiting", renewed: false }; } catch { return { gate: "waiting", renewed: false }; }
   const now = await ask(sb);
-  return { gate: now === "refresh" ? "waiting" : now, renewed: true };
+  return { gate: now.gate === "refresh" ? "waiting" : now.gate, access: now.access, renewed: true };
 }
