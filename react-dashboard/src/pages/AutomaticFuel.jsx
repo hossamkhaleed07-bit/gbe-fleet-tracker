@@ -75,7 +75,8 @@ function AdjustAllocationModal({ row, onCancel, onDone }) {
 
 export default function AutomaticFuel() {
   const { scopedAutomaticFuelRows: activeRows, scopedVoidedAutomaticFuelRows: voidedRows, applyFilter } = useDashboard();
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canEdit = can("automatic_fuel", "edit");
   const { t } = useLang();
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
@@ -84,7 +85,7 @@ export default function AutomaticFuel() {
   const [voiding, setVoiding] = useState(null);
   const [restoring, setRestoring] = useState(null);
   const [view, setView] = useState("active");
-  const tabs = isAdmin ? TABS : TABS.filter(k => k !== "review");
+  const tabs = canEdit ? TABS : TABS.filter(k => k !== "review");
   const tab = tabs.includes(searchParams.get("tab")) ? searchParams.get("tab") : "allocations";
   const rows = useMemo(() => {
     if (view === "voided") return voidedRows || [];
@@ -161,7 +162,7 @@ export default function AutomaticFuel() {
         );
       },
     },
-    ...(isAdmin ? [{
+    ...(canEdit ? [{
       id: "actions", header: "", enableSorting: false,
       cell: ({ row }) => {
         const r = row.original;
@@ -177,7 +178,7 @@ export default function AutomaticFuel() {
         );
       },
     }] : []),
-  ], [t, isAdmin]);
+  ], [t, canEdit]);
 
   return (
     <>

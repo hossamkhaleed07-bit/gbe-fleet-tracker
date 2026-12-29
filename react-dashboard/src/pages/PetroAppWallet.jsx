@@ -26,7 +26,7 @@ const cardCodes = (all) => [...new Set((all || []).filter(i => i.cls === "card")
 const P = "pw"; const F = "pwFrom"; const T = "pwTo";
 
 export default function PetroAppWallet() {
-  const { isAdmin, isFleetManager, session } = useAuth();
+  const { isAdmin, isFleetManager, can, session } = useAuth();
   const { t, lang } = useLang();
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState(null);
@@ -34,7 +34,7 @@ export default function PetroAppWallet() {
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState(null);
   const [menu, setMenu] = useState(false);
-  const canRead = isAdmin || isFleetManager;
+  const canRead = isFleetManager || can("petroapp_wallet"), canEdit = can("petroapp_wallet", "edit");
 
   // Two steps: the wallet itself (balance, statement, entries) is quick and shows at once;
   // the PetroApp invoices (~4,500 rows, several seconds) follow.  Until they arrive `all`
@@ -144,7 +144,7 @@ export default function PetroAppWallet() {
         <RefreshCw size={15} className={loading ? "pw-spin" : ""} />
       </button>
       <span className="pw-hero-spacer" />
-      {isAdmin && (
+      {canEdit && (
         <div className="pw-actions">
           <div className="pw-menu-wrap">
             <button type="button" className="pw-hero-btn icon" aria-haspopup="menu" aria-expanded={menu} aria-label={t("petroWallet.ov.more")} title={t("petroWallet.ov.more")}
@@ -196,8 +196,8 @@ export default function PetroAppWallet() {
       <div className="wlt pw">
         <div className="panel wlt-blank">
           <h3>{t("petroWallet.noOpeningTitle")}</h3>
-          <p>{isAdmin ? t("petroWallet.noOpeningAdmin") : t("petroWallet.noOpeningReader")}</p>
-          {isAdmin && (
+          <p>{canEdit ? t("petroWallet.noOpeningAdmin") : t("petroWallet.noOpeningReader")}</p>
+          {canEdit && (
             <p><button type="button" className="btn btn-primary" style={{ width: "auto", marginTop: "1rem" }}
               onClick={() => openDialog("entry", "opening_balance")}>{t("petroWallet.actions.opening")}</button></p>
           )}
@@ -207,7 +207,7 @@ export default function PetroAppWallet() {
     );
   }
 
-  const ctx = { ...data, all, resolver, reloadMapping, range, preset, link, isAdmin, openDialog, reload: load, loading, userEmail: session?.user?.email || "" };
+  const ctx = { ...data, all, resolver, reloadMapping, range, preset, link, isAdmin, canEdit, openDialog, reload: load, loading, userEmail: session?.user?.email || "" };
   return (
     <div className="wlt pw">
       {heroBar}

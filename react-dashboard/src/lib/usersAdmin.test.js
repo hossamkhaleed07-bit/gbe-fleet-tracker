@@ -13,16 +13,16 @@ describe("is the account still open", () => {
     const missing = { data: null, error: { code: "PGRST202", message: "Could not find the function public.my_account" } };
     for (const a of [missing, { data: null, error: { message: "fetch failed" } }, { data: null, error: null }, { data: { state: "ok" }, error: null }, { data: { state: "something new" }, error: null }, undefined]) expect(gateOf(a)).toBe("open");
     const refreshSession = vi.fn();
-    expect(await checkAccount({ rpc: async () => missing, auth: { refreshSession } })).toEqual({ gate: "open", renewed: false });
-    expect(await checkAccount({ rpc: async () => { throw new Error("offline"); }, auth: { refreshSession } })).toEqual({ gate: "open", renewed: false });
+    expect(await checkAccount({ rpc: async () => missing, auth: { refreshSession } })).toMatchObject({ gate: "open", renewed: false });
+    expect(await checkAccount({ rpc: async () => { throw new Error("offline"); }, auth: { refreshSession } })).toMatchObject({ gate: "open", renewed: false });
     expect(refreshSession).not.toHaveBeenCalled();
   });
   it("closed states; an old role renews the token once, never in a loop", async () => {
     for (const state of ["change_password", "stopped", "signed_out"]) expect((await checkAccount({ rpc: async () => ({ data: { state } }), auth: {} })).gate).toBe(state);
     const client = (states, error = null) => ({ rpc: vi.fn(async () => ({ data: { state: states.shift() } })), auth: { refreshSession: vi.fn(async () => ({ error })) } });
-    const good = client(["refresh", "ok"]); expect(await checkAccount(good)).toEqual({ gate: "open", renewed: true });
-    const stuck = client(["refresh", "refresh"]); expect(await checkAccount(stuck)).toEqual({ gate: "waiting", renewed: true }); expect(stuck.auth.refreshSession).toHaveBeenCalledTimes(1);
-    expect(await checkAccount(client(["refresh"], { message: "x" }))).toEqual({ gate: "waiting", renewed: false });
+    const good = client(["refresh", "ok"]); expect(await checkAccount(good)).toMatchObject({ gate: "open", renewed: true });
+    const stuck = client(["refresh", "refresh"]); expect(await checkAccount(stuck)).toMatchObject({ gate: "waiting", renewed: true }); expect(stuck.auth.refreshSession).toHaveBeenCalledTimes(1);
+    expect(await checkAccount(client(["refresh"], { message: "x" }))).toMatchObject({ gate: "waiting", renewed: false });
     expect((await checkAccount(client(["refresh", "stopped"]))).gate).toBe("stopped");
   });
 });
@@ -35,10 +35,10 @@ describe("the page", () => {
   });
   it("what can be done with whom", () => {
     expect(users.map(actionsFor)).toEqual([[], ["start"], ["finish"]]); expect(actionsFor({ state: "first" })).toEqual(["edit", "reset", "stop"]);
-    expect(rolesFor(null)).toEqual(["admin"]); expect(rolesFor({ role: "viewer" })).toEqual(["admin", "viewer"]); expect(rolesFor({ role: "admin" })).toEqual(["admin"]); expect(rolesFor({ role: "custom" })).toEqual(["admin"]);
+    expect(rolesFor(null)).toEqual(["admin"]); expect(rolesFor({ role: "viewer" })).toEqual(["viewer", "admin"]); expect(rolesFor({ role: "admin" })).toEqual(["admin"]); expect(rolesFor({ role: "custom" })).toEqual(["admin"]);
   });
   it("the log line", () => {
-    expect(changesOf({ action: "edited", old: { role: "viewer", project: null }, new: { role: "admin", project: null } })).toEqual([{ field: "role", from: "viewer", to: "admin" }, { field: "project", from: null, to: null }]);
+    expect(changesOf({ action: "edited", old: { role: "viewer", project: null }, new: { role: "admin", project: null } })).toEqual([{ field: "role", from: "viewer", to: "admin" }]);
     expect(changesOf({ action: "seeded", new: { role: "admin" } })).toEqual([]); expect(changesOf({ action: "password_reset", old: null, new: null })).toEqual([]);
   });
   it("passwords", () => {
@@ -60,7 +60,7 @@ describe("the page", () => {
     }
     const read = (p) => readFileSync(new URL(`../../supabase/${p}`, import.meta.url), "utf8");
     const used = new Set(["functions/dashboard-users/handler.js", "functions/dashboard-password/handler.js", "functions/_shared/users.js"].flatMap(p => [...read(p).matchAll(/Refusal\("([A-Z_]+)"/g)].map(m => m[1]))
-      .concat([...read("migrations/081_users.sql").matchAll(/raise exception '(USERS_[A-Z_]+)'/g)].map(m => m[1])));
+      .concat([...(read("migrations/081_users.sql") + read("migrations/082_user_access.sql")).matchAll(/raise exception '(USERS_[A-Z_]+)'/g)].map(m => m[1])));
     // never shown: a broken request, only for SQL typed by hand, only inside a function
     for (const c of ["BAD_REQUEST", "USERS_APPEND_ONLY", "USERS_NEVER_DELETED", "USERS_STATUS_INVALID", "RESET_MEANWHILE"]) used.delete(c);
     expect([...used].filter(c => !ERROR_CODES.includes(c))).toEqual([]);

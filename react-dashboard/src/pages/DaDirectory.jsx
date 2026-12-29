@@ -38,7 +38,8 @@ function errorText(t, error) {
 }
 
 export default function DaDirectory() {
-  const { isAdmin, isFleetManager, isViewer, session } = useAuth();
+  const { isFleetManager, can, session } = useAuth();
+  const canEdit = can("da_directory", "edit");
   const { t, lang } = useDd();
   const { showToast } = useToast();
   const [data, setData] = useState({ loading: true, directory: [], missingInvoices: [], history: [], supervisors: {}, rules: { arabicRequired: false }, error: null });
@@ -71,7 +72,7 @@ export default function DaDirectory() {
     return data.directory.filter(d => String(d.national_id).includes(s) || String(d.english_name || "").toLowerCase().includes(s) || String(d.arabic_name || "").includes(q.trim()));
   }, [data.directory, q]);
 
-  if (isViewer || (!isAdmin && !isFleetManager)) return <Navigate to="/overview" replace />;
+  if (!isFleetManager && !can("da_directory")) return <Navigate to="/overview" replace />;
   const day = (d) => (d ? fmtDate(String(d).slice(0, 10), lang) : "—");
   const done = (message) => { setDialog(null); if (message) showToast(message); setVersion(v => v + 1); };
   const missingTotals = { invoices: missing.reduce((n, m) => n + m.invoices, 0), amount: missing.reduce((n, m) => n + Math.round(m.total * 1000), 0) / 1000 };
@@ -93,7 +94,7 @@ export default function DaDirectory() {
           <h1 className="page-title">{t("title")}</h1>
         </div>
       </HeroPortal>
-      <p className="wlt-help">{t("sub")}{!isAdmin && <> {t("readOnly")}</>}</p>
+      <p className="wlt-help">{t("sub")}{!canEdit && <> {t("readOnly")}</>}</p>
       {data.loading ? <div className="panel wlt-empty">{t("loading")}</div> : data.error ? <div className="wlt-error" role="alert">{errorText(t, data.error)}</div> : (
         <>
           <section className="pw-card">
@@ -101,7 +102,7 @@ export default function DaDirectory() {
               <h3>{t("missing.title")}</h3>
               <p>{missing.length ? t("missing.sub", { n: missing.length, invoices: missingTotals.invoices, amount: fmtMoney(missingTotals.amount) }) : t("missing.none")}</p>
             </div>
-            {isAdmin && missing.length > 0 && (
+            {canEdit && missing.length > 0 && (
               <div className="pw-head-actions">
                 <button type="button" className="btn" title={t("missing.exportHelp")} onClick={exportMissing}><Download size={15} /> {t("missing.export")}</button>
               </div>
@@ -113,7 +114,7 @@ export default function DaDirectory() {
                   <thead><tr>
                     <th>{t("missing.nid")}</th><th className="num-cell">{t("missing.invoices")}</th><th className="num-cell">{t("missing.amount")}</th>
                     <th className="num-cell">{t("missing.open")}</th><th>{t("missing.cards")}</th><th>{t("missing.sources")}</th><th>{t("missing.last")}</th>
-                    {isAdmin && <th />}
+                    {canEdit && <th />}
                   </tr></thead>
                   <tbody>
                     {missing.map(m => (
@@ -127,7 +128,7 @@ export default function DaDirectory() {
                         <td dir="ltr">{m.cards.slice(0, 3).join(", ")}{m.cards.length > 3 ? ` +${m.cards.length - 3}` : ""}</td>
                         <td dir="ltr">{m.sources.join(", ")}</td>
                         <td className="pw-nowrap">{day(m.last)}</td>
-                        {isAdmin && <td>{m.valid && !m.inDirectory && (
+                        {canEdit && <td>{m.valid && !m.inDirectory && (
                           <button type="button" className="btn" onClick={() => setDialog({ type: "edit", mode: "add", row: { national_id: m.nid } })}><Plus size={14} /> {t("missing.add")}</button>
                         )}</td>}
                       </tr>
@@ -141,7 +142,7 @@ export default function DaDirectory() {
           <section className="pw-card">
             <header className="pw-card-head">
               <div><h3>{t("list.title")}</h3><p>{t("list.sub", { n: data.directory.length })}</p></div>
-              {isAdmin && (
+              {canEdit && (
                 <div className="pw-head-actions">
                   <button type="button" className="btn" onClick={() => setDialog({ type: "edit", mode: "add", row: null })}><Plus size={15} /> {t("list.add")}</button>
                   <button type="button" className="btn" onClick={() => setDialog({ type: "import" })}><Upload size={15} /> {t("list.import")}</button>
@@ -156,7 +157,7 @@ export default function DaDirectory() {
                 <table className="pw-table">
                   <thead><tr>
                     <th>{t("list.nid")}</th><th>{t("list.english")}</th><th>{t("list.arabic")}</th><th>{t("list.added")}</th><th>{t("list.lastChange")}</th>
-                    {isAdmin && <th />}
+                    {canEdit && <th />}
                   </tr></thead>
                   <tbody>
                     {filtered.slice(0, SHOW).map(d => {
@@ -168,7 +169,7 @@ export default function DaDirectory() {
                           <td dir="rtl">{d.arabic_name || "—"}</td>
                           <td className="pw-nowrap">{day(d.created_at)}</td>
                           <td className="pw-nowrap">{h ? <>{day(h.changed_at)} <span className="muted">· {h.changed_by_email}</span></> : "—"}</td>
-                          {isAdmin && <td><button type="button" className="pw-icon-btn" title={t("list.edit")} aria-label={`${t("list.edit")} ${d.national_id}`}
+                          {canEdit && <td><button type="button" className="pw-icon-btn" title={t("list.edit")} aria-label={`${t("list.edit")} ${d.national_id}`}
                             onClick={() => setDialog({ type: "edit", mode: "edit", row: d })}><Pencil size={14} /></button></td>}
                         </tr>
                       );
@@ -183,7 +184,7 @@ export default function DaDirectory() {
                 <summary>{t("list.odd", { n: odd.length })}</summary>
                 <ul>{odd.map(o => (
                   <li key={o.national_id}><span dir="ltr"><span className="pw-code">{o.shown}</span> · {o.english_name}</span>
-                    {o.clean && (o.cleanExists ? <span className="muted"> · {t("list.cleanExists", { nid: o.clean })}</span> : isAdmin && (
+                    {o.clean && (o.cleanExists ? <span className="muted"> · {t("list.cleanExists", { nid: o.clean })}</span> : canEdit && (
                       <> <button type="button" className="btn dd-clean" onClick={() => setDialog({ type: "edit", mode: "add", row: { ...o, national_id: o.clean, fromOdd: o.shown } })}>
                         <Plus size={13} /> {t("list.addClean", { nid: o.clean })}</button></>
                     ))}

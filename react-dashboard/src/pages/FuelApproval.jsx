@@ -27,7 +27,9 @@ const FUEL_CSV_KEYS = [
 
 export default function FuelApproval() {
   const { driverProjects } = useDashboard();
-  const { session, isAdmin } = useAuth();
+  const { session, isAdmin, isCustom, can } = useAuth();
+  // administrators change a decided request here; a custom account (082) decides a waiting one
+  const canDecide = (r) => (isCustom ? r.status === "pending" && can("fuel_requests", "edit") : isAdmin && r.status !== "pending");
   const { t } = useLang();
   const { showToast } = useToast();
   const cached = getPageCache(CACHE_KEY);
@@ -89,13 +91,14 @@ export default function FuelApproval() {
     const reviewed_by = session?.user?.email || null;
     const reviewed_at = new Date().toISOString();
     const payload = { status: newStatus, reviewed_by, reviewed_at, ...(newStatus === "rejected" ? { rejection_reason: rejectionReason } : {}) };
-    const { error: err } = await sb.from("reinforcement_requests").update(payload).eq("id", row.id);
+    const { data: saved, error: err } = await sb.from("reinforcement_requests").update(payload).eq("id", row.id).select("id");
     setSavingId(null);
     if (err) {
       setError(t("common.saveFailed") + err.message);
       showToast(t("fuel.actionFailed") + err.message, "error");
       return;
     }
+    if (!saved?.length) { setError(t("fuel.alreadyDecided")); return; }      // somebody decided it first (082)
     updateRows(rs => rs.map(r => (r.id === row.id ? { ...r, ...payload } : r)));
     setRejectTarget(null);
     setApproveTarget(null);
@@ -151,7 +154,7 @@ export default function FuelApproval() {
       accessorKey: "status", header: t("fuel.colStatus"),
       cell: ({ row }) => {
         const r = row.original;
-        return isAdmin && r.status !== "pending" ? (
+        return canDecide(r) ? (
           <select
             className={`badge ${STATUS_CLASS[r.status]}`}
             value={r.status}
@@ -159,6 +162,7 @@ export default function FuelApproval() {
             onClick={e => e.stopPropagation()}
             onChange={e => handleStatusSelect(r, e.target.value)}
           >
+            {r.status === "pending" && <option value="pending">{t("fuel.statusPending")}</option>}
             <option value="approved">{t("fuel.statusApproved")}</option>
             <option value="rejected">{t("fuel.statusRejected")}</option>
           </select>
@@ -171,7 +175,7 @@ export default function FuelApproval() {
     { accessorKey: "reviewed_at", header: t("fuel.colReviewedAt"), cell: ({ getValue }) => formatLocalDateTime(getValue()) },
     { accessorKey: "rejection_reason", header: t("fuel.rejectReasonTitle"), cell: ({ getValue }) => getValue() || "—" },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, driverProjects, isAdmin, savingId]);
+  ], [t, driverProjects, isAdmin, isCustom, can, savingId]);
 
   function handleExport() {
     if (!filteredRows.length) return;

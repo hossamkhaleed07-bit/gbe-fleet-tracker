@@ -2,7 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { sb } from "../lib/supabase";
 import { cacheClearAll } from "../lib/fuelInvoiceCache";
 import { isPortalAccount } from "../lib/portalAccount";
-import { CHECK_EVERY, CHECK_WAITING, FIRST_CHECK_LIMIT, checkAccount } from "../lib/accountGate";
+import { CHECK_EVERY, CHECK_WAITING, FIRST_CHECK_LIMIT, checkAccount, customGate } from "../lib/accountGate";
+import { allows, pageOf } from "../lib/access";
+import { isViewerPath } from "../lib/viewerAccess";
 
 const AuthContext = createContext(null);
 
@@ -13,14 +15,18 @@ const AuthContext = createContext(null);
 // Nothing here falls back to user_metadata. No session, or a session without a
 // recognised role, gets no privileges at all.
 const NO_ACCESS = {
-  isAdmin: false, isFleetManager: false, isProjectSupervisor: false, isViewer: false, currentUserProject: null,
+  isAdmin: false, isFleetManager: false, isProjectSupervisor: false, isViewer: false, isCustom: false, currentUserProject: null,
   canEditShiftEntries: false, canEditAttendance: false, canSetActiveStatus: false,
 };
 
-function scopeFromSession(sess) {
+// "custom" (082): the pages come from the database (my_account), never from the token.
+const isCustomSession = (sess) => sess?.user?.app_metadata?.role === "custom";
+
+function scopeFromSession(sess, access) {
   const meta = sess?.user?.app_metadata;
   if (!meta) return NO_ACCESS;
   const role = meta.role;
+  if (role === "custom") return { ...NO_ACCESS, isCustom: true, currentUserProject: access?.project || null };
   const isAdmin = role === "admin";
   const isFleetManager = role === "fleet_manager";
   const isProjectSupervisor = role === "project_supervisor";
@@ -37,7 +43,7 @@ function scopeFromSession(sess) {
   // admins and fleet managers only.
   const canSetActiveStatus = isAdmin || isFleetManager;
   return {
-    isAdmin, isFleetManager, isProjectSupervisor, isViewer, currentUserProject,
+    isAdmin, isFleetManager, isProjectSupervisor, isViewer, isCustom: false, currentUserProject,
     canEditShiftEntries: canWriteOps, canEditAttendance: canWriteOps, canSetActiveStatus,
   };
 }
@@ -51,7 +57,13 @@ export function AuthProvider({ children }) {
   const roleRefreshTriedRef = useRef(false);
   // Derived from the session on every change, so it can't lag behind it (and is
   // "no access" until the session is known).
-  const scope = useMemo(() => scopeFromSession(session), [session]);
+  const access = gate.user && gate.user === session?.user?.id ? gate.access || null : null;
+  const scope = useMemo(() => scopeFromSession(session, access), [session, access]);
+  // The checklist's question.  An administrator may do everything; the old roles keep the flags
+  // above, so for them the answer is always no.
+  const can = useCallback((page, level = "view") => scope.isAdmin || (scope.isCustom && allows(access, page, level)), [scope, access]);
+  // May this account open that address?  (viewer and custom accounts have a fixed list)
+  const canOpen = useCallback((path) => (scope.isCustom ? allows(access, pageOf(path)) : !scope.isViewer || isViewerPath(path)), [scope, access]);
 
   useEffect(() => {
     // Every session comes through here, so a portal account never becomes a dashboard session.
@@ -84,34 +96,36 @@ export function AuthProvider({ children }) {
 
   // 081: asked on load, on coming back to the tab, and every minute.  The database refuses a
   // closed account by itself; this shows the right screen and renews a token with an old role.
-  const userId = session?.user?.id || null;
+  const userId = session?.user?.id || null, custom = isCustomSession(session);
   const accountGate = userId && gate.user === userId ? gate.state : "checking";
-  const putGate = useCallback((user, state) => { gateRef.current = { user, state }; setGate(gateRef.current); }, []);
+  const putGate = useCallback((user, state, pages = null) => { gateRef.current = { user, state, access: pages }; setGate(gateRef.current); }, []);
   const leave = useCallback(async (note = null) => {
     setSignedOutNote(note);
     await cacheClearAll().catch(() => {});
     await sb.auth.signOut({ scope: "local" }).catch(() => {});
   }, []);
   const check = useCallback(async (user) => {
-    const { gate: now, renewed } = await checkAccount(sb);
+    const answer = await checkAccount(sb);
     const { data } = await sb.auth.getSession();
     if (data.session?.user?.id !== user) return;      // somebody else, or nobody, by now
+    const before = gateRef.current, known = before.user === user && before.state !== "checking";
+    const { gate: now, access: pages } = isCustomSession(data.session) ? customGate(answer.gate, answer.access, known ? before.access : null) : { gate: answer.gate, access: null };
     if (now === "signed_out") { await leave(true); return; }
     if (now === "stopped") await cacheClearAll().catch(() => {});
-    const before = gateRef.current;
-    // the open page was built for the old role
-    if (renewed && now === "open" && before.user === user && before.state !== "checking") { window.location.reload(); return; }
-    if (before.user !== user || before.state !== now) putGate(user, now);
+    // the open page was built for the old role, or for the pages it had
+    const other = known && before.state === "open" && JSON.stringify(before.access) !== JSON.stringify(pages);
+    if (now === "open" && known && (answer.renewed || other)) { await cacheClearAll().catch(() => {}); window.location.reload(); return; }
+    if (before.user !== user || before.state !== now || JSON.stringify(before.access) !== JSON.stringify(pages)) putGate(user, now, pages);
   }, [leave, putGate]);
   useEffect(() => {
     if (!userId) return undefined;
     // a slow answer never keeps the dashboard shut
-    const limit = setTimeout(() => { if (gateRef.current.user !== userId) putGate(userId, "open"); }, FIRST_CHECK_LIMIT);
+    const limit = setTimeout(() => { if (gateRef.current.user !== userId) putGate(userId, custom ? "waiting" : "open"); }, FIRST_CHECK_LIMIT);
     check(userId);
     const back = () => { if (document.visibilityState === "visible") check(userId); };
     document.addEventListener("visibilitychange", back);
     return () => { clearTimeout(limit); document.removeEventListener("visibilitychange", back); };
-  }, [userId, check, putGate]);
+  }, [userId, custom, check, putGate]);
   useEffect(() => {
     if (!userId) return undefined;
     const timer = setInterval(() => check(userId), accountGate === "waiting" ? CHECK_WAITING : CHECK_EVERY);
@@ -139,7 +153,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, ...scope, portalRefused, accountGate, signedOutNote, leave, newSession, login, logout, loading: session === undefined }}>
+    <AuthContext.Provider value={{ session, ...scope, access, can, canOpen, portalRefused, accountGate, signedOutNote, leave, newSession, login, logout, loading: session === undefined }}>
       {children}
     </AuthContext.Provider>
   );

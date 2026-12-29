@@ -14,7 +14,8 @@ const emptyForm = { plate: "", vendor: "", fuel: "", model: "", rate: "" };
 export default function Fleet() {
   const { scopedVehicles: allVehicles, vehicleDriverMap, upsertVehicle } = useDashboard();
   const { t } = useLang();
-  const { isAdmin } = useAuth();
+  const { isAdmin, isCustom, can } = useAuth();
+  const canEdit = !isCustom || can("fleet", "edit");      // the old roles keep the buttons they had
   const [statusTarget, setStatusTarget] = useState(null); // { item, activate }
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusError, setStatusError] = useState("");
@@ -103,18 +104,18 @@ export default function Fleet() {
     {
       id: "status", header: t("common.status"), enableSorting: false,
       cell: ({ row }) => (
-        <button className={"toggle-pill " + (row.original.is_active ? "active" : "inactive")} onClick={() => toggleActive(row.original)}>
+        <button className={"toggle-pill " + (row.original.is_active ? "active" : "inactive")} disabled={!canEdit} onClick={() => toggleActive(row.original)}>
           {row.original.is_active ? t("fleet.activeF") : t("fleet.inactiveF")}
         </button>
       ),
     },
-    {
+    ...(canEdit ? [{
       id: "actions", header: "", enableSorting: false,
       cell: ({ row }) => (
         <div className="row-actions"><button className="btn" onClick={() => openEdit(row.original)}>{t("common.edit")}</button></div>
       ),
-    },
-  ], [t, vehicleDriverMap, toggleActive, openEdit]);
+    }] : []),
+  ], [t, canEdit, vehicleDriverMap, toggleActive, openEdit]);
 
   function handleExport() {
     if (!rows.length) return;
@@ -136,7 +137,7 @@ export default function Fleet() {
         <button className="btn" onClick={handleExport}>{t("common.exportCsv")}</button>
       </HeroPortal>
       <HeroPortal target="fx-hero-actions" className="fx-page-actions">
-        <button className="btn btn-primary" style={{ width: "auto" }} onClick={openAdd}>{t("fleet.addNew")}</button>
+        {canEdit && <button className="btn btn-primary" style={{ width: "auto" }} onClick={openAdd}>{t("fleet.addNew")}</button>}
       </HeroPortal>
       <HeroPortal className="local-filters">
         <div className="field">

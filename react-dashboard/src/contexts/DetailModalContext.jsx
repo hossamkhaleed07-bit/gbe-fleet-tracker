@@ -1,5 +1,7 @@
 import { createContext, useContext, useState } from "react";
 import { sb } from "../lib/supabase";
+import { useLocation } from "react-router-dom";
+import { pageOf } from "../lib/access";
 import { useAuth } from "./AuthContext";
 import { useDashboard } from "./DataContext";
 import { buildGroupMetrics } from "../lib/calc";
@@ -7,7 +9,10 @@ import { buildGroupMetrics } from "../lib/calc";
 const DetailModalContext = createContext(null);
 
 export function DetailModalProvider({ children }) {
-  const { canEditShiftEntries } = useAuth();
+  const { canEditShiftEntries, can } = useAuth();
+  const page = pageOf(useLocation().pathname);
+  // a custom account (082) edits where it was opened from: Records or Form Response
+  const canEdit = canEditShiftEntries || (["records", "form_response"].includes(page) && can(page, "edit"));
   const { vehicleEndHistory, vehicleRates, vehicleFuelTypes, stationRates, approvedFuelByKey, automaticFuelByKey, patchShiftEntries } = useDashboard();
   const [group, setGroup] = useState(null);
   const [editing, setEditing] = useState(false);
@@ -63,7 +68,7 @@ export function DetailModalProvider({ children }) {
   const computed = group ? buildGroupMetrics(group, { vehicleRates, vehicleFuelTypes, stationRates, vehicleEndHistory, approvedFuelByKey, automaticFuelByKey }) : null;
 
   return (
-    <DetailModalContext.Provider value={{ group, editing, setEditing, computed, canEdit: canEditShiftEntries, openDetail, closeDetail, saveEdit, saving, saveError }}>
+    <DetailModalContext.Provider value={{ group, editing, setEditing, computed, canEdit, openDetail, closeDetail, saveEdit, saving, saveError }}>
       {children}
     </DetailModalContext.Provider>
   );

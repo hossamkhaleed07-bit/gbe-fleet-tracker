@@ -30,7 +30,9 @@ export default function Drivers() {
   const { t } = useLang();
   // Only an admin deletes a driver for good. A fleet manager can only deactivate /
   // reactivate (with a reason), which the database records and notifies admins about.
-  const { isAdmin } = useAuth();
+  const { isAdmin, isCustom, can, currentUserProject } = useAuth();
+  const canEdit = !isCustom || can("drivers", "edit"), canLeave = can("drivers", "edit");
+  const onlyProject = isCustom ? currentUserProject : null;      // 082: a one-project account adds to its own project
   const [statusTarget, setStatusTarget] = useState(null); // { item, activate }  (reactivate)
   const [leavingTarget, setLeavingTarget] = useState(null); // { driver, mode: "deactivate" | "edit" }
   const [statusSaving, setStatusSaving] = useState(false);
@@ -99,19 +101,19 @@ export default function Drivers() {
     },
     { id: "shift_status", header: t("drivers.shiftStatus"), accessorFn: shiftStatusOf, cell: ({ row }) => <StatusBadge status={shiftStatusOf(row.original)} /> },
     { accessorKey: "is_active", header: t("common.status"), cell: ({ row }) => <DriverStatus d={row.original} t={t} /> },
-    {
+    ...(canEdit ? [{
       id: "actions", header: t("drivers.colActions"), enableSorting: false,
       cell: ({ row }) => (
         <div className="row-actions" onClick={e => e.stopPropagation()}>
           <button className="btn" onClick={() => toggleActive(row.original)}>{row.original.is_active ? t("drivers.deactivate") : t("drivers.activate")}</button>
-          {isAdmin && !row.original.is_active && <button className="btn" onClick={() => setLeavingTarget({ driver: row.original, mode: "edit" })}>{t("activeStatus.leavingDetails")}</button>}
+          {canLeave && !row.original.is_active && <button className="btn" onClick={() => setLeavingTarget({ driver: row.original, mode: "edit" })}>{t("activeStatus.leavingDetails")}</button>}
           <button className="btn" onClick={() => openEdit(row.original)}>{t("common.edit")}</button>
           {isAdmin && <button className="btn btn-danger" onClick={() => handleDelete(row.original)}>{t("common.delete")}</button>}
         </div>
       ),
-    },
+    }] : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, shiftStatusMap, isAdmin]);
+  ], [t, shiftStatusMap, isAdmin, canEdit, canLeave]);
 
   function handleReset() {
     setSearch("");
@@ -124,7 +126,7 @@ export default function Drivers() {
   function openAdd() {
     setIsNew(true);
     setEditingIdentity(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, ...(onlyProject ? { project: onlyProject } : {}) });
     setSaveError("");
     setModalOpen(true);
   }
@@ -272,7 +274,7 @@ export default function Drivers() {
           <button className={"view-btn" + (view === "gallery" ? " active" : "")} title={t("common.galleryView")} onClick={() => setView("gallery")}>🖼️</button>
           <button className={"view-btn" + (view === "table" ? " active" : "")} title={t("common.gridView")} onClick={() => setView("table")}>📋</button>
         </div>
-        <button className="btn btn-primary pill-add-btn" onClick={openAdd}>{t("drivers.addNew")}</button>
+        {canEdit && <button className="btn btn-primary pill-add-btn" onClick={openAdd}>{t("drivers.addNew")}</button>}
       </HeroPortal>
       <div className="cards-count">{t("drivers.driversCount", { n: rows.length })}</div>
       {view === "gallery" ? (
@@ -302,12 +304,12 @@ export default function Drivers() {
                 <div className="driver-card-field"><label>{t("drivers.shiftStatus")}</label><div className="val"><StatusBadge status={shiftStatusOf(d)} /></div></div>
                 <div className="driver-card-field"><label>{t("common.status")}</label><div className="val"><DriverStatus d={d} t={t} /></div></div>
               </div>
-              <div className="driver-card-actions">
+              {canEdit && <div className="driver-card-actions">
                 <button onClick={() => toggleActive(d)}>{d.is_active ? t("drivers.deactivate") : t("drivers.activate")}</button>
-                {isAdmin && !d.is_active && <button onClick={() => setLeavingTarget({ driver: d, mode: "edit" })}>{t("activeStatus.leavingDetails")}</button>}
+                {canLeave && !d.is_active && <button onClick={() => setLeavingTarget({ driver: d, mode: "edit" })}>{t("activeStatus.leavingDetails")}</button>}
                 <button onClick={() => openEdit(d)}>{t("common.edit")}</button>
                 {isAdmin && <button className="danger" onClick={() => handleDelete(d)}>{t("common.delete")}</button>}
-              </div>
+              </div>}
             </div>
           );
         })}
@@ -316,7 +318,7 @@ export default function Drivers() {
         <DataTable
           columns={columns}
           data={rows}
-          onRowClick={openEdit}
+          onRowClick={canEdit ? openEdit : undefined}
           emptyMessage={t("drivers.noMatchingDrivers")}
         />
       )}
@@ -332,8 +334,8 @@ export default function Drivers() {
             <div className="field">
               <label>{t("common.project")}</label>
               <select value={form.project} onChange={e => setForm(f => ({ ...f, project: e.target.value }))}>
-                <option value="">{t("common.none")}</option>
-                {PROJECT_LIST.map(p => <option key={p} value={p}>{p}</option>)}
+                {!onlyProject && <option value="">{t("common.none")}</option>}
+                {(onlyProject ? [onlyProject] : PROJECT_LIST).map(p => <option key={p} value={p}>{p}</option>)}
               </select>
             </div>
             <div className="field"><label>{t("common.assignedVehicle")}</label><input value={form.assignedVehiclePlate} onChange={e => setForm(f => ({ ...f, assignedVehiclePlate: e.target.value }))} /></div>

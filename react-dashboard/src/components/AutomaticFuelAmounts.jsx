@@ -38,7 +38,8 @@ function AmountEditor({ initial, onSave, onCancel }) {
 
 export default function AutomaticFuelAmounts() {
   const { allDrivers } = useDashboard();
-  const { isAdmin } = useAuth();
+  const { can } = useAuth();
+  const canEdit = can("automatic_fuel", "edit");
   const { t } = useLang();
   const { showToast } = useToast();
 
@@ -102,7 +103,7 @@ export default function AutomaticFuelAmounts() {
       id: "updated", header: t("automaticFuel.lastChange"), enableSorting: false,
       cell: ({ row }) => row.original.updated_at ? `${formatLocalDateTime(row.original.updated_at)} · ${row.original.updated_by || "—"}` : "—",
     },
-    ...(isAdmin ? [{
+    ...(canEdit ? [{
       id: "actions", header: "", enableSorting: false,
       cell: ({ row }) => {
         const r = row.original;
@@ -121,7 +122,7 @@ export default function AutomaticFuelAmounts() {
         );
       },
     }] : []),
-  ], [t, isAdmin, editingDriver, run, state.defaultAmount]);
+  ], [t, canEdit, editingDriver, run, state.defaultAmount]);
 
   const changeColumns = useMemo(() => [
     { id: "changed_at", header: t("automaticFuel.colChangedAt"), accessorFn: c => c.changed_at, cell: ({ getValue }) => formatLocalDateTime(getValue()) },
@@ -168,10 +169,10 @@ export default function AutomaticFuelAmounts() {
             <p className="af-hint">{t("automaticFuel.lastChange")}: {formatLocalDateTime(state.settings.updated_at)} · {state.settings.updated_by || "—"}</p>
           )}
         </div>
-        {isAdmin && !editingDefault && <button className="btn" onClick={() => setEditingDefault(true)}>{t("automaticFuel.edit")}</button>}
+        {canEdit && !editingDefault && <button className="btn" onClick={() => setEditingDefault(true)}>{t("automaticFuel.edit")}</button>}
       </section>
 
-      <p className="af-hint">{isAdmin ? t("automaticFuel.appliesToFuture") : t("automaticFuel.readOnly")}</p>
+      <p className="af-hint">{canEdit ? t("automaticFuel.appliesToFuture") : t("automaticFuel.readOnly")}</p>
 
       <div className="af-section-head">
         <h2>{t("automaticFuel.driversTitle", { n: rows.length })}</h2>

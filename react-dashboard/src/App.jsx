@@ -1,7 +1,7 @@
 import { lazy, Suspense } from "react";
 import { HashRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import { isViewerPath } from "./lib/viewerAccess";
+import { firstPath } from "./lib/access";
 import { LanguageProvider } from "./contexts/LanguageContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import { DataProvider } from "./contexts/DataContext";
@@ -48,20 +48,24 @@ const PetroAppWallet = lazy(() => import("./pages/PetroAppWallet"));
 const FormResponseDemo = lazy(() => import("./pages/FormResponseDemo"));
 
 function RequireAuth({ children, blockViewer = false }) {
-  const { session, loading, isViewer, accountGate } = useAuth();
+  const { session, loading, isViewer, isCustom, access, accountGate } = useAuth();
   if (loading) return null;
   if (!session) return <Navigate to="/login" replace />;
   if (accountGate === "checking") return null;
   if (accountGate !== "open") return <AccountClosed />;
-  if (blockViewer && isViewer) return <Navigate to="/overview" replace />;
+  if (isCustom && !firstPath(access)) return <AccountClosed noPages />;
+  if (blockViewer && (isViewer || isCustom)) return <Navigate to="/overview" replace />;
   return children;
 }
 
+const BELL_PAGES = ["form_response", "fuel_approver", "fuel_requests", "oil_changes", "petroapp_wallet"];      // the pages the bell speaks about
+
 function DashboardShell() {
-  const { isViewer } = useAuth();
+  const { isViewer, isCustom, access, can, canOpen } = useAuth();
   const { pathname } = useLocation();
-  // A viewer only has a few pages: any other address goes to Overview.
-  if (isViewer && !isViewerPath(pathname)) return <Navigate to="/overview" replace />;
+  // A viewer and a custom account have a fixed list of pages: any other address goes to the first one.
+  if (!canOpen(pathname)) return <Navigate to={isCustom ? firstPath(access) : "/overview"} replace />;
+  const hasBell = isCustom ? BELL_PAGES.some(p => can(p)) : !isViewer;
   return (
     <DataProvider>
       <UndoProvider>
@@ -70,7 +74,7 @@ function DashboardShell() {
             <Layout />
             <DetailModal />
             {/* the bell shows fuel requests and admin notices: not for a read-only viewer */}
-            {!isViewer && <NotificationCenter />}
+            {hasBell && <NotificationCenter />}
           </DetailModalProvider>
         </ToastProvider>
       </UndoProvider>

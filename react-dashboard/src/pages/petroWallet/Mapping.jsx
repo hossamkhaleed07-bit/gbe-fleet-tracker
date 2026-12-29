@@ -18,7 +18,7 @@ const clean = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
 export default function PetroWalletMapping() {
   const { t, lang } = useLang();
   const { showToast } = useToast();
-  const { isAdmin, all, reloadMapping } = useWallet();
+  const { canEdit, all, reloadMapping } = useWallet();
   const k = (key, vars) => t(`petroWallet.cons.map.${key}`, vars);
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
@@ -66,7 +66,7 @@ export default function PetroWalletMapping() {
   return (
     <>
       <DetailHead title={k("title")} sub={k("sub")} back="consumption" noRange>
-        {isAdmin && (
+        {canEdit && (
           <button type="button" className="btn btn-primary" onClick={save} disabled={!changed.length || saving}>
             <Save size={15} /> {saving ? k("saving") : k("save", { n: changed.length })}
           </button>
@@ -90,7 +90,7 @@ export default function PetroWalletMapping() {
             <button type="button" role="tab" aria-selected={onlyUnmapped} className={onlyUnmapped ? "active" : undefined} onClick={() => setOnlyUnmapped(true)}>{k("tabUnmapped", { n: unmapped.length })}</button>
             <button type="button" role="tab" aria-selected={!onlyUnmapped} className={!onlyUnmapped ? "active" : undefined} onClick={() => setOnlyUnmapped(false)}>{k("tabAll", { n: rows.length })}</button>
           </div>
-          {!isAdmin && <span className="muted">{k("readOnly")}</span>}
+          {!canEdit && <span className="muted">{k("readOnly")}</span>}
         </header>
         {!rows.length ? <Empty>{k("none")}</Empty> : (
           <div className="pw-table-wrap">
@@ -118,11 +118,11 @@ export default function PetroWalletMapping() {
                             {ignored.includes(r) && (
                               <span className="pw-age">
                                 {dirty ? k("clearing") : k("ignored", { project: saved(r) })}{" "}
-                                {isAdmin && !dirty && <button type="button" className="pw-link" onClick={() => setEdits(x => ({ ...x, [r.branch_key]: "" }))}>{k("clear")}</button>}
+                                {canEdit && !dirty && <button type="button" className="pw-link" onClick={() => setEdits(x => ({ ...x, [r.branch_key]: "" }))}>{k("clear")}</button>}
                               </span>
                             )}
                           </>
-                        ) : isAdmin ? (
+                        ) : canEdit ? (
                           <select className="pw-map-input" value={projectName(v) || ""}
                             aria-label={k("projectFor", { branch: normBranch(r.branch) || k("empty") })}
                             onChange={e => setEdits(x => ({ ...x, [r.branch_key]: e.target.value }))}>

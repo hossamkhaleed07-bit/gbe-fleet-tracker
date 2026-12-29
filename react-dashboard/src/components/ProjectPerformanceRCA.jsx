@@ -86,7 +86,8 @@ function ReasonCell({ row, saved, canEdit, onSave }) {
 export default function ProjectPerformanceRCA({ project, onProjectChange, status, onStatusChange, from, onFromChange, to, onToChange, lockedProject }) {
   const { allDrivers, submissionReasonByKey, upsertSubmissionReason } = useDashboard();
   const { rows: shiftRows, loading, error } = useRcaShifts(from, to);
-  const { canEditShiftEntries, session } = useAuth();
+  const { canEditShiftEntries, can, session } = useAuth();
+  const canEdit = canEditShiftEntries || can("project_rca", "edit");
   const { t } = useLang();
 
   const [reasonFilter, setReasonFilter] = useState("");
@@ -178,17 +179,17 @@ export default function ProjectPerformanceRCA({ project, onProjectChange, status
     {
       id: "reason", header: t("projectPerformanceRCA.colReason"), enableSorting: false,
       cell: ({ row }) => (
-        <ReasonCell row={row.original} saved={submissionReasonByKey[rowKey(row.original)] || {}} canEdit={canEditShiftEntries} onSave={saveReasonNotes} />
+        <ReasonCell row={row.original} saved={submissionReasonByKey[rowKey(row.original)] || {}} canEdit={canEdit} onSave={saveReasonNotes} />
       ),
     },
     {
       id: "notes", header: t("projectPerformanceRCA.colNotes"), enableSorting: false,
       cell: ({ row }) => (
-        <NotesCell row={row.original} saved={submissionReasonByKey[rowKey(row.original)] || {}} canEdit={canEditShiftEntries} onSave={saveReasonNotes} />
+        <NotesCell row={row.original} saved={submissionReasonByKey[rowKey(row.original)] || {}} canEdit={canEdit} onSave={saveReasonNotes} />
       ),
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], [t, canEditShiftEntries, submissionReasonByKey, saveReasonNotes]);
+  ], [t, canEdit, submissionReasonByKey, saveReasonNotes]);
 
   return (
     <>

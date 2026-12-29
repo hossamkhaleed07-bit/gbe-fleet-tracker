@@ -1,4 +1,4 @@
-// The Users page and the screens of a closed account (081).
+// The Users page and the screens of a closed account (081), and the checklist (082).
 const roles = { admin: "System Administrator", fleet_manager: "Fleet Manager", project_supervisor: "Project Manager", viewer: "Viewer", custom: "Custom access" };
 export const USERS_I18N = {
   ar: {
@@ -26,12 +26,23 @@ export const USERS_I18N = {
     first: { title: "اختر كلمة مرور جديدة", help: "كلمة المرور الحالية مؤقتة. لن تظهر أي بيانات قبل تغييرها.", current: "كلمة المرور المؤقتة", next: "كلمة المرور الجديدة", again: "أعد كتابتها", go: "حفظ ومتابعة", out: "خروج" },
     stopped: { title: "حسابك متوقف", help: "تواصل مع مدير النظام لإعادة تفعيله.", back: "العودة إلى صفحة الدخول" },
     waiting: { title: "جارٍ تحديث صلاحياتك", help: "ستُفتح الصفحة تلقائيًا خلال لحظات. إذا طال الانتظار فتواصل مع مدير النظام." },
+    access: {
+      allProjects: "كل المشاريع", oneProject: "{p} فقط", start: "ابدأ بصفحات الدور القديم", viewAll: "عرض الكل", clear: "مسح الكل", startNote: "راجع القائمة: بعض تفاصيل الدور القديم ليس لها مقابل هنا.",
+      page: "الصفحة", viewOnly: "للعرض فقط", needsAll: "تحتاج «كل المشاريع»", onlyFor: "لمشروع {p} فقط", showsAll: "تعرض كل المشاريع", rules: "«تعديل» يشمل العرض والإضافة والاعتماد. الحذف وإدارة المستخدمين وحسابات المشرفين وبطاقاتهم لمدير النظام فقط.",
+      nothing: "لم تُحدد أي صفحة. سيدخل المستخدم ولن يرى أي بيانات.", changes: "ما سيتغير", noChange: "لا يوجد تغيير.", title: "الصلاحيات", count: "{v} عرض، {e} تعديل",
+      everything: "كل شيء", menu: "قائمة المستخدم", menuSub: "هذا ما يظهر في قائمة {name}.", close: "إغلاق", empty: "لا توجد صفحات.", type: "نوع الحساب", old: "الدور القديم: {role}",
+      help: { admin: "كل الصفحات، مع الحذف وإدارة المستخدمين.", custom: "تختار الصفحات واحدة واحدة.", old: "يبقى كما هو حتى تنقله.", back: "يعود إلى صلاحياته القديمة، وتُمسح القائمة." }, level: { view: "عرض", edit: "تعديل", none: "مخفية" },
+      groups: { reports: "التقارير", management: "الإدارة", project: "أداء المشاريع", invoices: "الوقود والفواتير", fuel: "طلبات الوقود" },
+      pages: { overview: "نظرة عامة", form_response: "استجابات الفورم", records: "السجلات", attendance: "الحضور", driver_compare: "تقرير السائقين", driver_performance: "أداء المندوبين", stations: "تقرير المحطات", fleet: "الأسطول", drivers: "السائقين", oil_changes: "تغيير الزيت", project_performance: "إحصائيات المشروع", project_rca: "متابعة السائقين (RCA)", fuel_invoices: "الفواتير", usage_report: "تقرير الاستهلاك", petroapp_wallet: "محفظة PetroApp", da_directory: "دليل السواقين", supervisor_settlements: "تسويات المشرفين", fuel_approver: "Fuel Approver", fuel_requests: "Approval", fuel_missing_form: "بدون تسجيل فورم", automatic_fuel: "الوقود التلقائي" },
+    },
+    noPages: { title: "لم تُحدد لك أي صفحة", help: "حسابك مفعّل، لكن لم تُحدد له صفحات بعد. تواصل مع مدير النظام." },
     signedOut: "انتهت جلستك. سجّل الدخول من جديد.",
     rules: { rules: "10 أحرف على الأقل، فيها حروف وأرقام.", short: "10 أحرف على الأقل، فيها حروف وأرقام.", letters: "10 أحرف على الأقل، فيها حروف وأرقام.", long: "كلمة المرور طويلة جدًا.", same: "اختر كلمة مرور مختلفة عن الحالية.", weak: "كلمة المرور سهلة التخمين. اختر غيرها.", mismatch: "كلمتا المرور غير متطابقتين." },
     errors: {
       FAILED: "حدث خطأ. أعد المحاولة.", NOT_DEPLOYED: "خدمة حسابات المستخدمين غير مفعّلة، أو لا يوجد اتصال.", USERS_NOT_INSTALLED: "صفحة المستخدمين غير مفعّلة في قاعدة البيانات بعد (081). باقي الداشبورد يعمل كالمعتاد.",
       USERS_ADMIN_ONLY: "هذه الصفحة لمدير النظام فقط.", USERS_NOT_YOURSELF: "لا يمكنك تغيير حسابك من هنا.", USERS_NOT_FOUND: "الحساب غير موجود.", USERS_PORTAL_ACCOUNT: "هذا حساب بوابة المشرفين، ويُدار من «المشرفون والبطاقات».",
       USERS_ROLE_INVALID: "لا يمكن اختيار هذا الدور لهذا الحساب.", USERS_PROJECT_REQUIRED: "اختر المشروع.", USERS_PROJECT_INVALID: "المشروع غير صحيح.", USERS_NAME_REQUIRED: "اكتب الاسم.", USERS_NAME_INVALID: "الاسم طويل جدًا.", USERS_DEPARTMENT_INVALID: "القسم غير صحيح.",
+      USERS_CHANGED_RELOAD: "غيّر شخص آخر صلاحيات هذا الحساب وهو مفتوح عندك. أغلق النافذة وافتحها من جديد.", USERS_PAGE_INVALID: "صفحة أو مستوى غير صحيح في القائمة.", USERS_PAGE_NEEDS_ALL_PROJECTS: "صفحة في القائمة تحتاج «كل المشاريع».",
       USERS_EMAIL_USED: "يوجد حساب بهذا البريد بالفعل.", USERS_EMAIL_INVALID: "البريد الإلكتروني غير صحيح.", USERS_LAST_ADMIN: "لا يمكن إيقاف آخر مدير نظام أو تغيير دوره.", USERS_STOPPED: "الحساب متوقف.", USERS_NOT_FINISHED: "أكمل الحساب أولًا بزر «إكمال».",
       USERS_SAVED_NOT_FINISHED: "حُفظ التغيير لكنه لم يكتمل. اضغط «إكمال» أمام الحساب.", USERS_RESET_AGAIN: "لم تكتمل كلمة المرور الجديدة. الحساب لا يفتح أي بيانات. اضغط «كلمة مرور جديدة» مرة أخرى.",
       USERS_SIGNED_OUT: "انتهت جلستك. سجّل الدخول من جديد.", USERS_NO_ACCESS: "هذا الحساب لا يفتح الداشبورد.", PASSWORD_RULES: "كلمة المرور لا تطابق الشروط.", CURRENT_WRONG: "كلمة المرور الحالية غير صحيحة.", TRY_LATER: "محاولات كثيرة. انتظر قليلًا ثم أعد المحاولة.", SIGN_IN_AGAIN: "سجّل الدخول من جديد بكلمة المرور الجديدة.",
@@ -62,12 +73,24 @@ export const USERS_I18N = {
     first: { title: "Choose a new password", help: "Your current password is temporary. No data is shown until you change it.", current: "Temporary password", next: "New password", again: "Type it again", go: "Save and continue", out: "Sign out" },
     stopped: { title: "Your account is stopped", help: "Ask a system administrator to reactivate it.", back: "Back to sign-in" },
     waiting: { title: "Your access is being updated", help: "The page opens by itself in a moment. If it takes long, ask a system administrator." },
+    access: {
+      allProjects: "All projects", oneProject: "{p} only", start: "Start from the old role's pages", viewAll: "View all", clear: "Clear all", startNote: "Check the list: some details of the old role have no match here.",
+      page: "Page", viewOnly: "View only", needsAll: "Needs “All projects”", onlyFor: "{p} only", showsAll: "Shows all projects", rules: "Edit includes viewing, adding and approving. Delete, Users, and supervisors' accounts and cards are for the System Administrator only.",
+      nothing: "No page is ticked. The user can sign in but won't see any data.", changes: "What will change", noChange: "No change.", title: "Access", count: "{v} View, {e} Edit",
+      everything: "Everything", menu: "Their menu", menuSub: "This is what {name} sees in the menu.", close: "Close", empty: "No pages.", type: "Account type",
+      old: "Old role: {role}",
+      help: { admin: "Every page, plus delete and Users.", custom: "You choose the pages one by one.", old: "Stays as it is until you switch it.", back: "Goes back to its old access, and the checklist is cleared." }, level: { view: "View", edit: "Edit", none: "Hidden" },
+      groups: { reports: "Reports", management: "Management", project: "Project Performance", invoices: "Fuel & Invoice Management", fuel: "Fuel Request" },
+      pages: { overview: "Overview", form_response: "Form Response", records: "Records", attendance: "Attendance", driver_compare: "Driver Report", driver_performance: "Driver Performance", stations: "Station Report", fleet: "Fleet", drivers: "Drivers", oil_changes: "Oil Changes", project_performance: "Project Statistics", project_rca: "RCA / Driver Follow-up", fuel_invoices: "Invoices", usage_report: "Usage Report", petroapp_wallet: "PetroApp Wallet", da_directory: "DA Directory", supervisor_settlements: "Supervisor Settlements", fuel_approver: "Fuel Approver", fuel_requests: "Approval", fuel_missing_form: "Missing Form", automatic_fuel: "Automatic Fuel" },
+    },
+    noPages: { title: "No page is ticked for you", help: "Your account is active, but it has no pages yet. Ask a system administrator." },
     signedOut: "Your session has ended. Sign in again.",
     rules: { rules: "At least 10 characters, with letters and numbers.", short: "At least 10 characters, with letters and numbers.", letters: "At least 10 characters, with letters and numbers.", long: "The password is too long.", same: "Choose a password different from the current one.", weak: "This password is easy to guess. Choose another.", mismatch: "The two passwords don't match." },
     errors: {
       FAILED: "Something went wrong. Try again.", NOT_DEPLOYED: "The user accounts service isn't switched on, or there is no connection.", USERS_NOT_INSTALLED: "The Users page isn't in the database yet (081). The rest of the dashboard works as usual.",
       USERS_ADMIN_ONLY: "This page is for system administrators only.", USERS_NOT_YOURSELF: "You can't change your own account here.", USERS_NOT_FOUND: "The account doesn't exist.", USERS_PORTAL_ACCOUNT: "This is a supervisor portal account, managed in “Supervisors and cards”.",
       USERS_ROLE_INVALID: "This role can't be chosen for this account.", USERS_PROJECT_REQUIRED: "Choose the project.", USERS_PROJECT_INVALID: "The project isn't valid.", USERS_NAME_REQUIRED: "Type the name.", USERS_NAME_INVALID: "The name is too long.", USERS_DEPARTMENT_INVALID: "The department isn't valid.",
+      USERS_CHANGED_RELOAD: "Somebody else changed this account's access while you had it open. Close this window and open it again.", USERS_PAGE_INVALID: "A page or level in the checklist isn't valid.", USERS_PAGE_NEEDS_ALL_PROJECTS: "A page in the checklist needs “All projects”.",
       USERS_EMAIL_USED: "An account with this email already exists.", USERS_EMAIL_INVALID: "The email isn't valid.", USERS_LAST_ADMIN: "The last system administrator can't be stopped or changed.", USERS_STOPPED: "The account is stopped.", USERS_NOT_FINISHED: "Finish the account first.",
       USERS_SAVED_NOT_FINISHED: "The change was saved but not finished. Press Finish beside the account.", USERS_RESET_AGAIN: "The new password wasn't completed. The account opens no data. Press New password again.",
       USERS_SIGNED_OUT: "Your session has ended. Sign in again.", USERS_NO_ACCESS: "This account can't open the dashboard.", PASSWORD_RULES: "The password doesn't meet the rules.", CURRENT_WRONG: "The current password is wrong.", TRY_LATER: "Too many tries. Wait a little, then try again.", SIGN_IN_AGAIN: "Sign in again with your new password.",

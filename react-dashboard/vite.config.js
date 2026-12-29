@@ -16,4 +16,7 @@ export default defineConfig({
   plugins: [react()],
   base: '/',
   build: { rollupOptions: { input: { main: page('./index.html'), portal: page('./supervisor-portal/index.html') } } },
+  // The database tests install the real migrations: with the whole suite running, one can take
+  // longer than vitest's own 5 and 10 seconds without anything being wrong.
+  test: { testTimeout: 60_000, hookTimeout: 120_000 },
 })
