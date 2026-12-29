@@ -18,6 +18,14 @@ describe("the list", () => {
     expect(numbers({ to: "2026-12-29" })).toEqual(["100", "99"]);
   });
 });
+describe("changed after approval", () => {
+  it("marks the approved one only; its tab and count stay approved", () => {
+    const rows = ROWS.map((r, i) => ({ ...r, invoice_id: `i${i}` })), c = (id) => ({ invoice_id: id, fields: ["nid"], sent: {}, now: {} });
+    const marked = D.withChanges(rows, [c("i0"), c("i5"), c("gone")]);
+    expect(marked.filter(r => r.changed).map(r => [r.invoice_number, D.kind(r)])).toEqual([["105", "approved"]]);
+    expect(D.counts(marked)).toEqual(D.counts(ROWS));
+  });
+});
 describe("small things", () => {
   it("first name", () => expect(["سالم أحمد", "عبد الله علي", "Abdul Rahman X", ""].map(D.firstName)).toEqual(["سالم", "عبد الله", "Abdul Rahman", ""]));
   it("cards held now or later, once", () => expect(D.currentCards([{ card: "GBE-CRD-9", to: null }, { card: "GBE-CRD-9", to: "2027-01-05" }, { card: "GBE-CRD-22", to: "2026-12-30" }], "2026-12-31")).toEqual(["GBE-CRD-9"]));

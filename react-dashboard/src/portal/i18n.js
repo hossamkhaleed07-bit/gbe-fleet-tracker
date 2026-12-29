@@ -39,6 +39,7 @@ export const TEXT = {
       office: "أكملت الإدارة هذه الفاتورة. لا يلزمك أي إجراء.", closed: "أغلقت الإدارة هذه الفاتورة. لا يلزمك أي إجراء.", inReview: "الفاتورة بانتظار رد الإدارة.", approved: "اعتمدت الإدارة هذه الفاتورة.",
       gone: "هذه الفاتورة غير متاحة.",
     },
+    changed: { title: "عدّلتها الإدارة بعد الاعتماد", now: "الآن", cost: "المبلغ (ريال)", empty: "فارغ" },
     confirm: {
       title: "تأكيد الإرسال", final: "لا يمكنك التعديل بعد الإرسال، إلا إذا أعادت الإدارة الفاتورة.",
       send: "إرسال للمراجعة", sending: "جارٍ الإرسال…", edit: "تعديل",
@@ -94,6 +95,7 @@ export const TEXT = {
       office: "The office completed this invoice. You don't need to do anything.", closed: "The office closed this invoice. You don't need to do anything.", inReview: "Waiting for the office to reply.", approved: "The office approved this invoice.",
       gone: "This invoice isn't available.",
     },
+    changed: { title: "Changed by the office after approval", now: "Now", cost: "Amount (SAR)", empty: "Empty" },
     confirm: {
       title: "Confirm and send", final: "You can't edit it after sending, unless the office returns it.",
       send: "Send for review", sending: "Sending…", edit: "Edit",

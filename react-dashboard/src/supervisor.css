@@ -91,6 +91,7 @@
 .svs-total small { font-size: 0.8rem; font-weight: 500; color: var(--text-2); }
 .svs-compare :is(th, td) { padding: 11px 0; padding-inline-end: 8px; }
 .svs-compare tbody th { font-weight: 500; width: 24%; }
+.svs-changes tr.on td:last-child { font-weight: 700; color: var(--c-orange-ink); }
 .svs-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0; }
 .svs-facts .wide { grid-column: 1 / -1; }
 .svs-facts dt, .svs-text > span { font-size: 0.82rem; color: var(--text-2); }

@@ -49,7 +49,7 @@ describe("the list", () => {
     expect(ids({ to: "2026-12-27" })).toEqual(["s3", "u2", "s4"]);
   });
   it("counts follow the other filters, not the status", () => {
-    expect(S.statusCounts(rows, { status: "closed" })).toEqual({ all: 11, waiting: 2, hidden: 1, returned: 1, not_sent: 3, approved: 2, office: 1, closed: 1 });
+    expect(S.statusCounts(rows, { status: "closed" })).toEqual({ all: 11, waiting: 2, hidden: 1, returned: 1, not_sent: 3, approved: 2, changed: 0, office: 1, closed: 1 });
     expect(S.statusCounts(rows, { supervisor: "b" })).toMatchObject({ all: 2, waiting: 1, not_sent: 1, approved: 0 });
   });
   it("not sent yet by supervisor: count and SAR for the chosen dates, the most first", () => {
@@ -63,6 +63,14 @@ describe("the list", () => {
   });
   it("an unsent invoice never counts as waiting and has nothing to approve", () => {
     for (const r of rows.filter(r => !r.settlement_id)) expect([S.isWaiting(r), r.settlement_id]).toEqual([false, undefined]);
+  });
+  it("changed after approval: still approved, found by its own filter, and only on an approved one", () => {
+    const c = { fields: ["cost"], sent: { cost: 72 }, now: { cost: 80 } };
+    const marked = S.withChanges(REVIEW, [{ invoice_id: "s4", ...c }, { invoice_id: "s3", ...c }]);
+    expect(marked.filter(r => r.changed).map(r => [r.invoice_id, r.status, r.changed.now.cost])).toEqual([["s4", "approved", 80]]);
+    expect(S.filterRows(marked, { status: "changed" }).map(r => r.invoice_id)).toEqual(["s4"]);
+    expect(S.statusCounts(marked, {})).toMatchObject({ approved: 2, changed: 1 });
+    expect(S.STATUS_CHOICES.filter(k => !I18N.ar.filters[k] || !I18N.en.filters[k])).toEqual([]);
   });
   it("only choices that exist", () => expect(S.reviewOptions(rows)).toEqual({ supervisors: [["a", "Test A"], ["b", "Test B"]], cards: ["GBE-CRD-9", "GBE-CRD-22"] }));
   it("the start date comes from the settings: it is not written in the screens", () => {

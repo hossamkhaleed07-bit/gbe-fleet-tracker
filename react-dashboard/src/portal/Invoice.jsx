@@ -130,6 +130,7 @@ export default function Invoice({ me, row, confirm, onRefused, onSent, reload })
 
 function UseType({ use }) {
   const { t } = useText();
+  if (!["DA Use", "SUP Use"].includes(use)) return use ? <b><bdi dir="ltr">{use}</bdi></b> : <b>{t("changed.empty")}</b>;      // the office's own choice (080)
   return <><b>{t(use === "SUP Use" ? "invoice.sup" : "invoice.da")}</b> <bdi dir="ltr" className="sp-soft">{use}</bdi></>;
 }
 function Facts({ row }) {
@@ -168,6 +169,29 @@ function History({ row }) {
     </section>
   );
 }
+// What he sent next to what the invoice says now (080).
+function Changes({ row, driver }) {
+  const { t } = useText();
+  const { fields, sent, now } = row.changed;
+  const nid = (v) => (v ? <b><bdi dir="ltr">{v}</bdi></b> : <b>{t("changed.empty")}</b>);
+  const cost = (v) => (v == null ? <b>{t("changed.empty")}</b> : <b><bdi dir="ltr">{money(v)}</bdi></b>);
+  const lines = [
+    ["use_type", "invoice.use", <UseType key="s" use={sent.use_type} />, <UseType key="n" use={now.use_type} />],
+    ["nid", "invoice.nid", <>{nid(sent.nid)}<DriverName driver={driver} /></>, nid(now.nid)],
+    ["cost", "changed.cost", cost(sent.cost), cost(now.cost)],
+  ];
+  return (
+    <div className="sp-card sp-compare sp-changes">
+      <table>
+        <thead><tr><td /><th scope="col">{t("invoice.sent")}</th><th scope="col">{t("changed.now")}</th></tr></thead>
+        <tbody>{lines.map(([id, label, before, after]) => (
+          <tr key={id} className={fields.includes(id) ? "on" : ""}><th scope="row">{t(label)}</th><td>{before}</td><td>{after}</td></tr>
+        ))}</tbody>
+      </table>
+      {row.note && <p className="sp-soft sp-wrap">{t("invoice.note")}: {row.note}</p>}
+    </div>
+  );
+}
 // Nothing to edit: waiting, approved, closed, or completed by the office.
 function Details({ row, state, error, onRefused }) {
   const { t, errorText } = useText();
@@ -179,9 +203,11 @@ function Details({ row, state, error, onRefused }) {
       <div className="sp-body">
         {error && !(error.code === "DONE_BY_OFFICE" && state === "office") && <Alert>{errorText(error)}</Alert>}
         <p className={`sp-state ${state}`}>{t(say)}</p>
+        {row.changed && <p className="sp-said changed">{t("changed.title")}</p>}
         {row.admin_note && ["closed", "approved"].includes(state) && <div className={`sp-said ${state} big`}><b>{t("invoice.adminNote")}</b><p>{row.admin_note}</p></div>}
         <Facts row={row} />
-        {row.use_type && (
+        {row.changed && <Changes row={row} driver={driver} />}
+        {row.use_type && !row.changed && (
           <div className="sp-card sp-facts">
             <h2>{t("invoice.sent")}</h2>
             <dl>

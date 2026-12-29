@@ -46,6 +46,7 @@ export default function Invoices({ me, rows, filters, setFilters, error, onRetry
           <a key={r.invoice_id} href={`#/invoice/${r.invoice_id}`} className="sp-card sp-item">
             <span className="sp-split"><Money value={money(r.cost)} /><span className={`sp-tag ${kind(r)}`}>{t(`tag.${kind(r)}`)}</span></span>
             <span className="sp-split sp-soft"><bdi dir="ltr">#{r.invoice_number}</bdi><span>{fmtDay(r.entry_date, lang, false)}</span><bdi dir="ltr">{r.card}</bdi></span>
+            {r.changed && <span className="sp-said changed">{t("changed.title")}</span>}
             {["returned", "closed"].includes(kind(r)) && r.admin_note && <span className={`sp-said ${kind(r)}`}>{t("list.admin")} <bdi>{r.admin_note}</bdi></span>}
           </a>
         ))}
