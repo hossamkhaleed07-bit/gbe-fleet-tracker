@@ -12,6 +12,7 @@ import Layout from "./components/Layout";
 import DetailModal from "./components/DetailModal";
 import NotificationCenter from "./components/NotificationCenter";
 import Login from "./pages/Login";
+import AccountClosed from "./pages/AccountClosed";
 import { petroWalletRoutes } from "./pages/petroWallet/routes";
 
 // Lazy-loaded so each page ships as its own small chunk instead of one huge
@@ -19,6 +20,7 @@ import { petroWalletRoutes } from "./pages/petroWallet/routes";
 // upload limits and speeds up first load (only the visited page downloads).
 const SupervisorSettlements = lazy(() => import("./pages/SupervisorSettlements"));
 const SupervisorCards = lazy(() => import("./pages/SupervisorCards"));
+const Users = lazy(() => import("./pages/Users"));
 const Overview = lazy(() => import("./pages/Overview"));
 const Records = lazy(() => import("./pages/Records"));
 const Attendance = lazy(() => import("./pages/Attendance"));
@@ -46,9 +48,11 @@ const PetroAppWallet = lazy(() => import("./pages/PetroAppWallet"));
 const FormResponseDemo = lazy(() => import("./pages/FormResponseDemo"));
 
 function RequireAuth({ children, blockViewer = false }) {
-  const { session, loading, isViewer } = useAuth();
+  const { session, loading, isViewer, accountGate } = useAuth();
   if (loading) return null;
   if (!session) return <Navigate to="/login" replace />;
+  if (accountGate === "checking") return null;
+  if (accountGate !== "open") return <AccountClosed />;
   if (blockViewer && isViewer) return <Navigate to="/overview" replace />;
   return children;
 }
@@ -99,6 +103,7 @@ export default function App() {
                 <Route path="/fleet" element={<Fleet />} />
                 <Route path="/fleet/oil-changes" element={<OilChanges />} />
                 <Route path="/drivers" element={<Drivers />} />
+                <Route path="/users" element={<Users />} />
                 <Route path="/fuel-approver" element={<FuelApprover />} />
                 <Route path="/fuel-approval" element={<FuelApproval />} />
                 <Route path="/fuel-missing-form" element={<FuelMissingForm />} />
