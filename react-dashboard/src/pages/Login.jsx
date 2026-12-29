@@ -4,7 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useLang } from "../contexts/LanguageContext";
 
 export default function Login() {
-  const { login, portalRefused } = useAuth();
+  const { login, portalRefused, signedOutNote } = useAuth();
   const { t } = useLang();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
@@ -19,7 +19,7 @@ export default function Login() {
     const err = await login(email, password);
     setBusy(false);
     if (err?.portalAccount) return;   // portalRefused shows the message
-    if (err) { setError(t("login.failedPrefix") + err.message); return; }
+    if (err) { setError(err.code === "user_banned" ? `${t("users.stopped.title")}. ${t("users.stopped.help")}` : t("login.failedPrefix") + err.message); return; }
     navigate("/overview");
   }
 
@@ -43,6 +43,7 @@ export default function Login() {
           </div>
           <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? t("login.submitBusy") : t("login.submit")}</button>
           {portalRefused && !error && <div id="login-error" role="alert" style={{ display: "block" }}>{t("login.portalRefused")}</div>}
+          {signedOutNote && !error && <div id="login-error" role="status" style={{ display: "block" }}>{signedOutNote === true ? t("users.signedOut") : signedOutNote}</div>}
           {error && <div id="login-error" style={{ display: "block" }}>{error}</div>}
         </form>
       </div>

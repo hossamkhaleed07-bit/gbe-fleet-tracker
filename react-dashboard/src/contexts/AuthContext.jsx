@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { sb } from "../lib/supabase";
 import { cacheClearAll } from "../lib/fuelInvoiceCache";
 import { isPortalAccount } from "../lib/portalAccount";
+import { CHECK_EVERY, CHECK_WAITING, FIRST_CHECK_LIMIT, checkAccount } from "../lib/accountGate";
 
 const AuthContext = createContext(null);
 
@@ -44,6 +45,9 @@ function scopeFromSession(sess) {
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(undefined); // undefined = loading, null = logged out
   const [portalRefused, setPortalRefused] = useState(false); // a supervisors' portal account tried to open the dashboard
+  const [gate, setGate] = useState({ user: null, state: "checking" });       // 081: is the account of this session still open?
+  const [signedOutNote, setSignedOutNote] = useState(null);      // true, or the text to show on the sign-in page
+  const gateRef = useRef(gate);
   const roleRefreshTriedRef = useRef(false);
   // Derived from the session on every change, so it can't lag behind it (and is
   // "no access" until the session is known).
@@ -78,8 +82,52 @@ export function AuthProvider({ children }) {
     sb.auth.refreshSession().catch(() => {});
   }, [session]);
 
+  // 081: asked on load, on coming back to the tab, and every minute.  The database refuses a
+  // closed account by itself; this shows the right screen and renews a token with an old role.
+  const userId = session?.user?.id || null;
+  const accountGate = userId && gate.user === userId ? gate.state : "checking";
+  const putGate = useCallback((user, state) => { gateRef.current = { user, state }; setGate(gateRef.current); }, []);
+  const leave = useCallback(async (note = null) => {
+    setSignedOutNote(note);
+    await cacheClearAll().catch(() => {});
+    await sb.auth.signOut({ scope: "local" }).catch(() => {});
+  }, []);
+  const check = useCallback(async (user) => {
+    const { gate: now, renewed } = await checkAccount(sb);
+    const { data } = await sb.auth.getSession();
+    if (data.session?.user?.id !== user) return;      // somebody else, or nobody, by now
+    if (now === "signed_out") { await leave(true); return; }
+    if (now === "stopped") await cacheClearAll().catch(() => {});
+    const before = gateRef.current;
+    // the open page was built for the old role
+    if (renewed && now === "open" && before.user === user && before.state !== "checking") { window.location.reload(); return; }
+    if (before.user !== user || before.state !== now) putGate(user, now);
+  }, [leave, putGate]);
+  useEffect(() => {
+    if (!userId) return undefined;
+    // a slow answer never keeps the dashboard shut
+    const limit = setTimeout(() => { if (gateRef.current.user !== userId) putGate(userId, "open"); }, FIRST_CHECK_LIMIT);
+    check(userId);
+    const back = () => { if (document.visibilityState === "visible") check(userId); };
+    document.addEventListener("visibilitychange", back);
+    return () => { clearTimeout(limit); document.removeEventListener("visibilitychange", back); };
+  }, [userId, check, putGate]);
+  useEffect(() => {
+    if (!userId) return undefined;
+    const timer = setInterval(() => check(userId), accountGate === "waiting" ? CHECK_WAITING : CHECK_EVERY);
+    return () => clearInterval(timer);
+  }, [userId, accountGate, check]);
+  // after choosing a new password: the new session, then ask again
+  async function newSession(tokens) {
+    const { data, error } = await sb.auth.setSession(tokens);
+    if (error || !data?.session) { await leave(true); return; }
+    await check(data.session.user.id);
+  }
+
   async function login(email, password) {
     setPortalRefused(false);
+    setSignedOutNote(null);
+    gateRef.current = { user: null, state: "checking" }; setGate(gateRef.current);
     const { data, error } = await sb.auth.signInWithPassword({ email, password });
     if (!error && isPortalAccount(data?.session)) return { portalAccount: true };
     return error;
@@ -91,7 +139,7 @@ export function AuthProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ session, ...scope, portalRefused, login, logout, loading: session === undefined }}>
+    <AuthContext.Provider value={{ session, ...scope, portalRefused, accountGate, signedOutNote, leave, newSession, login, logout, loading: session === undefined }}>
       {children}
     </AuthContext.Provider>
   );

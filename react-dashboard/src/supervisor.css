@@ -117,6 +117,9 @@
 .svs-scroll { overflow-x: auto; }
 .svs-table { min-width: 620px; }
 .svs-table tbody th { font-weight: 600; }
+.svs-users { min-width: 980px; }
+.svs-users th small { display: block; font-weight: 400; font-size: 0.82rem; color: var(--text-2); }
+.svs-users .svs-row-actions { flex-wrap: nowrap; white-space: nowrap; }
 .svs-table tr.past { opacity: 0.6; }
 .svs-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .svs-row-actions button { min-height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); font: inherit; font-size: 0.84rem; font-weight: 600; cursor: pointer; }

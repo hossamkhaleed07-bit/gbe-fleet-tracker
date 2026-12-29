@@ -5,7 +5,7 @@ import { notifyNavigated } from "../lib/viewTransition";
 import {
   LayoutDashboard, FileText, FolderOpen, CalendarDays, GitCompareArrows, MapPin, TrendingUp, Gauge,
   Truck, IdCard, Fuel, ThumbsUp, TriangleAlert, RefreshCw, Globe, LogOut, ChevronDown, Menu, ClipboardList,
-  Receipt, BarChart3, Droplets, Sun, Moon, Wallet, Contact, UserCheck,
+  Receipt, BarChart3, Droplets, Sun, Moon, Wallet, Contact, UserCheck, UserCog,
 } from "lucide-react";
 import { useTheme } from "../contexts/ThemeContext";
 import { useAuth } from "../contexts/AuthContext";
@@ -122,6 +122,7 @@ export default function Layout() {
       { to: "/fleet", icon: <Truck size={17} />, label: t("layout.navFleet"), key: "fleet" },
       { to: "/drivers", icon: <IdCard size={17} />, label: t("layout.navDrivers"), key: "drivers" },
       { to: "/fleet/oil-changes", icon: <Droplets size={17} />, label: "Oil Changes", key: "oil-changes" },
+      { to: "/users", icon: <UserCog size={17} />, label: t("users.nav"), key: "users" },
     ]},
   ];
 
@@ -129,6 +130,7 @@ export default function Layout() {
   function isVisible(link) {
     if (link.key === "overview" && isFleetManager) return false;
     if ((link.key === "fleet" || link.key === "drivers" || link.key === "oil-changes") && !canManageFleet) return false;
+    if (link.key === "users" && !isAdmin) return false;
     return true;
   }
 

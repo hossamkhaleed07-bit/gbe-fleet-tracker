@@ -9,3 +9,10 @@ verify_jwt = false
 
 [functions.supervisor-accounts]
 verify_jwt = false
+
+# The Users page (081): both ask Supabase who is calling, in their code.
+[functions.dashboard-users]
+verify_jwt = false
+
+[functions.dashboard-password]
+verify_jwt = false
