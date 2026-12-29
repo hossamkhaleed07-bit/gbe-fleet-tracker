@@ -42,7 +42,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     filters: {
       search: "بحث", searchHint: "رقم الفاتورة أو الهوية أو اسم المندوب", status: "الحالة", supervisor: "المشرف", allSupervisors: "كل المشرفين",
       card: "البطاقة", allCards: "كل البطاقات", from: "تاريخ الفاتورة من", to: "إلى",
-      waiting: "بانتظار الاعتماد", returned: "معادة للتصحيح", approved: "معتمدة", closed: "مغلقة", all: "الكل", hidden: "لا تظهر لأي مشرف", not_sent: "لم تُرسل بعد", office: "استكملتها الإدارة",
+      waiting: "بانتظار الاعتماد", returned: "معادة للتصحيح", approved: "معتمدة", changed: "عُدّلت بعد الاعتماد", closed: "مغلقة", all: "الكل", hidden: "لا تظهر لأي مشرف", not_sent: "لم تُرسل بعد", office: "استكملتها الإدارة",
     },
     status: { submitted: "بانتظار الاعتماد", resubmitted: "أُعيد إرسالها", returned: "معادة للتصحيح", approved: "معتمدة", closed: "مغلقة", hidden: "لا تظهر لأي مشرف", not_sent: "لم تُرسل بعد", office: "استكملتها الإدارة" },
     driver: { missing: "غير موجود في DA Directory", no_name: "بدون اسم في DA Directory" },
@@ -57,6 +57,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
       notes: "ملاحظات المشرف", noNotes: "لا توجد", adminNote: "تعليق الإدارة", reviewed: "{by}، {at}",
       history: "سجل الفاتورة",
     },
+    changed: { mark: "عُدّلت بعد الاعتماد", why: "الفاتورة الآن مختلفة عمّا أرسله المشرف واعتُمد. يرى المشرف هذه القيم أيضًا.", sent: "أرسله المشرف", now: "الآن" },
     flag: {
       own_nid: "الاستخدام DA Use، لكن الرقم المقترح هو رقم المشرف نفسه.",
       warning_accepted: "أكّد المشرف الإرسال بعد تنبيهه بأن الرقم غير موجود في قائمة المناديب.",
@@ -109,7 +110,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     },
     saved: { supervisor: "تم حفظ بيانات المشرف.", card: "تم حفظ البطاقة.", moved: "تم نقل البطاقة.", activated: "تم تفعيل المشرف.", deactivated: "تم إيقاف المشرف." },
     errors: {
-      NOT_INSTALLED: "الصفحة تحتاج إلى تشغيل 077 و078 على قاعدة البيانات أولًا.",
+      NOT_INSTALLED: "الصفحة تحتاج إلى تشغيل 077 و078 و080 على قاعدة البيانات أولًا.",
       UNKNOWN: "تعذّر تنفيذ الطلب. أعد المحاولة.",
       SUP_PORTAL_ADMIN_ONLY: "هذه الصفحة للإدارة فقط.",
       SUP_PORTAL_SETTLEMENT_NOT_FOUND: "الطلب غير موجود. حدّث الصفحة.",
@@ -171,7 +172,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     filters: {
       search: "Search", searchHint: "Invoice number, NID or driver", status: "Status", supervisor: "Supervisor", allSupervisors: "All supervisors",
       card: "Card", allCards: "All cards", from: "Invoice date from", to: "To",
-      waiting: "Waiting for approval", returned: "Returned", approved: "Approved", closed: "Closed", all: "All", hidden: "No supervisor sees it", not_sent: "Not sent yet", office: "Completed by the office",
+      waiting: "Waiting for approval", returned: "Returned", approved: "Approved", changed: "Changed after approval", closed: "Closed", all: "All", hidden: "No supervisor sees it", not_sent: "Not sent yet", office: "Completed by the office",
     },
     status: { submitted: "Waiting for approval", resubmitted: "Sent again", returned: "Returned", approved: "Approved", closed: "Closed", hidden: "No supervisor sees it", not_sent: "Not sent yet", office: "Completed by the office" },
     driver: { missing: "Not in DA Directory", no_name: "No name in DA Directory" },
@@ -186,6 +187,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
       notes: "Supervisor's notes", noNotes: "None", adminNote: "Admin comment", reviewed: "{by}, {at}",
       history: "Invoice history",
     },
+    changed: { mark: "Changed after approval", why: "The invoice now differs from what the supervisor sent and was approved. The supervisor sees these values too.", sent: "Sent by the supervisor", now: "Now" },
     flag: {
       own_nid: "The use is DA Use, but the proposed NID is the supervisor's own.",
       warning_accepted: "The supervisor sent it after a warning that this NID isn't in the driver list.",
@@ -238,7 +240,7 @@ export const SUPERVISOR_SETTLEMENTS_I18N = {
     },
     saved: { supervisor: "Supervisor saved.", card: "Card saved.", moved: "Card moved.", activated: "Supervisor activated.", deactivated: "Supervisor deactivated." },
     errors: {
-      NOT_INSTALLED: "This page needs 077 and 078 to be run on the database first.",
+      NOT_INSTALLED: "This page needs 077, 078 and 080 to be run on the database first.",
       UNKNOWN: "The request failed. Try again.",
       SUP_PORTAL_ADMIN_ONLY: "This page is for admins only.",
       SUP_PORTAL_SETTLEMENT_NOT_FOUND: "The request wasn't found. Reload the page.",

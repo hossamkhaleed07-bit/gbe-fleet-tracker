@@ -1,4 +1,4 @@
-// Supervisor Settlements (077, 078), admins only: every invoice of the supervisors' cards from
+// Supervisor Settlements (077, 078, 080), admins only: every invoice of the supervisors' cards from
 // the start date.  Approve writes the invoice; return and close never touch it; one nobody has
 // sent is only shown.
 import { useEffect, useMemo, useState } from "react";
@@ -9,7 +9,7 @@ import UnsentDetail from "../components/UnsentDetail";
 import { useAuth } from "../contexts/AuthContext";
 import { useSettlementText } from "../hooks/useSettlementText";
 import {
-  GROUPS, NO_FILTERS, PILL, cardDifferences, driverOf, filterRows, invoiceOf, isWaiting, loadAll, loadCards, loadStartDate, loadUnclassified, reviewOptions, statusCounts, sumCost,
+  NO_FILTERS, PILL, STATUS_CHOICES, cardDifferences, driverOf, filterRows, invoiceOf, isWaiting, loadAll, loadCards, loadStartDate, loadUnclassified, reviewOptions, statusCounts, sumCost,
   unclassifiedByPeriod, unsentBySupervisor,
 } from "../lib/supervisorSettlements";
 import { fmtDate, fmtMoney, riyadhToday } from "../lib/petroWallet";
@@ -112,7 +112,7 @@ export default function SupervisorSettlements() {
 
       <div className="svs-filters">
         <label className="wide"><span>{t("filters.search")}</span><input type="search" value={filters.q} onChange={set("q")} placeholder={t("filters.searchHint")} /></label>
-        <label><span>{t("filters.status")}</span><select value={filters.status} onChange={set("status")}>{["all", ...GROUPS].map(v => <option key={v} value={v}>{t(`filters.${v}`)} ({count[v]})</option>)}</select></label>
+        <label><span>{t("filters.status")}</span><select value={filters.status} onChange={set("status")}>{["all", ...STATUS_CHOICES].map(v => <option key={v} value={v}>{t(`filters.${v}`)} ({count[v]})</option>)}</select></label>
         <label><span>{t("filters.supervisor")}</span><select value={filters.supervisor} onChange={set("supervisor")}>
           <option value="">{t("filters.allSupervisors")}</option>{options.supervisors.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
         <label><span>{t("filters.card")}</span><select value={filters.card} onChange={set("card")}>
@@ -138,7 +138,7 @@ export default function SupervisorSettlements() {
                   <td>{r.supervisor_name || "—"}<small dir="ltr">{r.card}</small></td>
                   <td><Driver row={r} /><small dir="ltr">{r.proposed_use_type || invoiceOf(r).use_type}</small></td>
                   <td className="num" dir="ltr">{fmtMoney(invoiceOf(r).cost)}</td>
-                  <td><span className={`svs-pill ${PILL[r.status]}`}>{t(`status.${r.status}`)}</span>{r.flags.length > 0 && isWaiting(r) && <span className="svs-dot" aria-hidden="true" />}</td>
+                  <td><span className={`svs-pill ${PILL[r.status]}`}>{t(`status.${r.status}`)}</span>{r.changed && <> <span className="svs-pill orange">{t("changed.mark")}</span></>}{r.flags.length > 0 && isWaiting(r) && <span className="svs-dot" aria-hidden="true" />}</td>
                 </tr>
               ))}</tbody>
             </table>

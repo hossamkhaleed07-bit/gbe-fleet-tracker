@@ -10,6 +10,23 @@ const FIELD_NAME = {
 };
 const fieldNames = (keys) => keys.map(k => FIELD_NAME[k] || k).join(", ");
 
+// Approved, then the invoice was changed (080): what the supervisor sent next to what it says now.
+function Changes({ fields, sent, now }) {
+  const { t } = useSettlementText();
+  const show = (f, v) => (v == null ? <span className="svs-soft">{t("detail.blank")}</span> : <span dir="ltr">{f === "cost" ? fmtMoney(v) : v}</span>);
+  return (
+    <div className="svs-changes">
+      <div className="svs-note warn"><b>{t("changed.mark")}</b><br />{t("changed.why")}</div>
+      <table className="svs-compare">
+        <thead><tr><th scope="col">{t("detail.field")}</th><th scope="col">{t("changed.sent")}</th><th scope="col">{t("changed.now")}</th></tr></thead>
+        <tbody>{["use_type", "nid", "cost"].map(f => (
+          <tr key={f} className={fields.includes(f) ? "on" : ""}><th scope="row">{FIELD_NAME[f]}</th><td>{show(f, sent[f])}</td><td>{show(f, now[f])}</td></tr>
+        ))}</tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function SettlementDetail({ row, onChanged }) {
   const { t, lang, errorText } = useSettlementText();
   const [mode, setMode] = useState("idle");        // idle | return | close
@@ -56,6 +73,8 @@ export default function SettlementDetail({ row, onChanged }) {
         </div>
         <span dir="ltr" className="svs-total">{fmtMoney(invoice.cost)} <small>SAR</small></span>
       </div>
+
+      {row.changed && <Changes {...row.changed} />}
 
       <table className="svs-compare">
         <thead><tr><th scope="col">{t("detail.field")}</th><th scope="col">{t("detail.original")}</th><th scope="col">{t("detail.proposed")}</th></tr></thead>

@@ -1,4 +1,4 @@
-// The portal's data: the supervisor functions of 077, 078 and 079 and two Edge Functions, nothing else.
+// The portal's data: the supervisor functions of 077-080 and two Edge Functions, nothing else.
 // Pure functions are tested in portal.test.js.
 import { STORAGE_KEY, sb } from "./client";
 
@@ -16,7 +16,17 @@ export function errorOf(error) {
 const rpc = async (name, args) => { const { data, error } = await sb.rpc(name, args); return { data, error: errorOf(error) }; };
 
 export const loadMe = () => rpc("supervisor_portal_me");
+// 080: which approved ones the office changed afterwards -> row.changed = { fields, sent, now }
 export async function loadInvoices() {
+  const [list, changed] = await Promise.all([loadRows(), rpc("supervisor_portal_changed")]);
+  const error = list.error || changed.error;
+  return error ? { data: null, error } : { data: withChanges(list.data, changed.data), error: null };
+}
+export function withChanges(rows, changed) {
+  const by = new Map(changed.map(c => [c.invoice_id, c]));
+  return rows.map(r => (r.state === "approved" && by.has(r.invoice_id) ? { ...r, changed: by.get(r.invoice_id) } : r));
+}
+async function loadRows() {
   const rows = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await sb.rpc("supervisor_portal_invoices").order("entry_date", { ascending: false }).order("invoice_id").range(from, from + PAGE - 1);

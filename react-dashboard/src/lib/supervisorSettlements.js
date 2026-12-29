@@ -1,4 +1,4 @@
-// Supervisor Settlements (077-079): what supervisors proposed for the PetroApp invoices of their
+// Supervisor Settlements (077-080): what supervisors proposed for the PetroApp invoices of their
 // cards, for an admin to approve, return or close; the invoices nobody has sent, to look at; and
 // the supervisors and their cards.  Every write goes through 077's functions.  Pure functions are tested in
 // supervisorSettlements.test.js.
@@ -44,11 +44,19 @@ async function pages(query) {
 export const loadReview = () => pages(() => sb.rpc("supervisor_admin_review", {}).order("submitted_at").order("settlement_id"));
 // 078: every supervisor-card invoice from the start date that nobody sent, in one answer
 export const loadUnsent = async () => { const { data, error } = await sb.rpc("supervisor_admin_unsent"); return { data: data || [], error }; };
+// 080: approved ones whose use type, NID or cost was changed afterwards, in one answer
+export const loadChanged = async () => { const { data, error } = await sb.rpc("supervisor_admin_changed"); return { data: data || [], error }; };
 // Unsent first: an invoice sent in between is then in both, and mergeRows() keeps the sent one.
 export async function loadAll() {
   const u = await loadUnsent();
-  const r = u.error ? u : await loadReview();
-  return { data: r.error ? [] : mergeRows(r.data, u.data), error: r.error };
+  const [r, c] = u.error ? [u, u] : await Promise.all([loadReview(), loadChanged()]);
+  const error = r.error || c.error;
+  return { data: error ? [] : mergeRows(withChanges(r.data, c.data), u.data), error };
+}
+// -> row.changed = { fields, sent, now };  the status stays approved
+export function withChanges(review, changed) {
+  const by = new Map(changed.map(c => [c.invoice_id, c]));
+  return review.map(r => (r.status === "approved" && by.has(r.invoice_id) ? { ...r, changed: by.get(r.invoice_id) } : r));
 }
 // the first invoice date of the portal: a setting, changed on live without a release
 export const loadStartDate = async () => {
@@ -121,6 +129,8 @@ export const isWaiting = (r) => WAITING.includes(r.status);
 export const NO_FILTERS = { q: "", status: "all", supervisor: "", card: "", from: "", to: "" };
 // In the order an admin deals with them.  hidden: no supervisor sees it.
 export const GROUPS = ["waiting", "hidden", "returned", "not_sent", "approved", "office", "closed"];
+// The Status filter: the groups, and "changed", which is a part of the approved.
+export const STATUS_CHOICES = GROUPS.flatMap(g => (g === "approved" ? [g, "changed"] : [g]));
 export const PILL = { submitted: "blue", resubmitted: "purple", returned: "red", approved: "green", closed: "grey", not_sent: "orange", hidden: "red", office: "grey" };
 export const groupOf = (r) => (isWaiting(r) ? "waiting" : r.status);
 const FINISHED = ["approved", "office", "closed"];
@@ -148,7 +158,7 @@ export function filterRows(rows, filters = {}) {
   const { q, status, supervisor, card, from, to } = { ...NO_FILTERS, ...filters };
   const find = s(q).replace(/^#/, "").toLowerCase();
   return rows.filter(r =>
-    (status === "all" || groupOf(r) === status)
+    (status === "all" || (status === "changed" ? !!r.changed : groupOf(r) === status))
     && (!supervisor || r.supervisor_id === supervisor)
     && (!card || r.card === card)
     && (!from || invoiceOf(r).entry_date >= from) && (!to || invoiceOf(r).entry_date <= to)
@@ -156,8 +166,8 @@ export function filterRows(rows, filters = {}) {
 }
 // how many of each status the other filters leave
 export function statusCounts(rows, filters) {
-  const n = { all: 0, ...Object.fromEntries(GROUPS.map(g => [g, 0])) };
-  for (const r of filterRows(rows, { ...filters, status: "all" })) { n.all += 1; n[groupOf(r)] += 1; }
+  const n = { all: 0, ...Object.fromEntries(STATUS_CHOICES.map(g => [g, 0])) };
+  for (const r of filterRows(rows, { ...filters, status: "all" })) { n.all += 1; n[groupOf(r)] += 1; if (r.changed) n.changed += 1; }
   return n;
 }
 // Not sent yet, by supervisor, for the chosen invoice dates; the most first.
