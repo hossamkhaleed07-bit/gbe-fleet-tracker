@@ -1,8 +1,8 @@
 // DA Directory page (072): Arabic and English.
 export const DA_DIRECTORY_I18N = {
   ar: {
-    nav: "دليل السواقين",
-    title: "دليل السواقين (DA Directory)",
+    nav: "دليل المناديب",
+    title: "دليل المناديب",
     breadcrumb: "إدارة الوقود والفواتير",
     sub: "رقم الهوية ← الاسم. لما فاتورة بتتحفظ، اسم السواق بيتكتب في DA Name من الجدول ده؛ ولو الرقم مش موجود بيتكتب 'N/A'.",
     loading: "بنحمّل الدليل…",
